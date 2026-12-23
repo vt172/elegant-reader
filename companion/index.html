@@ -39,7 +39,8 @@ input[type=file]{display:none}
   <div>
     <h2>Books</h2>
     <ul id="books"></ul>
-    <label class="drop" id="drop">Drop EPUB books here, or click to choose<input id="add" type="file" accept=".epub" multiple></label>
+    <label class="drop" id="drop">Drop EPUB books or a folder here, or click to choose<input id="add" type="file" accept=".epub" multiple></label>
+    <p><label class="button">Add a folder<input id="addFolder" type="file" webkitdirectory></label></p>
     <p><button id="clean">Clean up titles</button></p>
     <div id="review" hidden>
       <p class="soft">Suggestions from Open Library. Tick the ones that are right; you can correct them first.</p>
@@ -190,18 +191,43 @@ async function load() {
   kindle = await api('/api/state');
   staged = []; removed = new Set(); dirty = false;
 }
+/* EPUBs only, whatever else a folder holds; one unreadable book does not stop the rest. */
 async function addFiles(files) {
   if (!kindle) return;
+  const books = files.filter(f => /\.epub$/i.test(f.name) && !f.name.startsWith('.'));
+  if (!books.length) return say('There are no EPUB books there.');
   await working('Reading your books…', async () => {
-    for (const f of files) staged.push(await api('/api/stage?name=' + encodeURIComponent(f.name), f, true));
-    dirty = true; say('Not sent yet.');
+    const skipped = [];
+    for (const [i, f] of books.entries()) {
+      say('Reading ' + (i + 1) + ' of ' + books.length + '…');
+      try {
+        const s = await api('/api/stage?name=' + encodeURIComponent(f.name), f, true);
+        staged = staged.filter(x => x.file !== s.file).concat(s);
+        dirty = true;
+      } catch (e) { skipped.push(e.message); }
+    }
+    say((dirty ? 'Not sent yet. ' : '') + skipped.join(' '));
   });
 }
-$('add').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+/* A dropped folder arrives as an entry to walk through. */
+async function filesIn(entry) {
+  if (!entry) return [];
+  if (entry.isFile) return [await new Promise((ok, no) => entry.file(ok, no))];
+  const reader = entry.createReader(), found = [];
+  for (;;) {                       // a folder is handed over a hundred entries at a time
+    const some = await new Promise((ok, no) => reader.readEntries(ok, no));
+    if (!some.length) return found;
+    for (const e of some) found.push(...await filesIn(e));
+  }
+}
+$('add').onchange = $('addFolder').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 for (const type of ['dragover', 'drop']) window.addEventListener(type, e => {
   if (!e.dataTransfer.types.includes('Files')) return;
   e.preventDefault();
-  if (type === 'drop') addFiles([...e.dataTransfer.files]);
+  if (type === 'drop') {
+    const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry());   // only readable during the drop
+    Promise.all(entries.map(filesIn)).then(lists => addFiles(lists.flat()), () => say('That could not be read.'));
+  }
 });
 $('newSection').onclick = () => { if (kindle) { kindle.sections.push({name: '', line: '', titles: []}); changed(); } };
 $('size').append(...Array.from({length: 13}, (_, i) => el('option', {value: 18 + i, textContent: 18 + i + (i === 4 ? '  (usual)' : '')})));
