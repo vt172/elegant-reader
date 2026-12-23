@@ -38,8 +38,8 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .under{font-size:19px;color:var(--soft);min-height:26px}
 .gone .caps{text-decoration:line-through;color:var(--soft)}
 .row{cursor:pointer}
-.rest{margin-top:34px}
-.row.shut{cursor:default;opacity:.45}
+.row.still{cursor:default}
+footer #message .full{padding:0 8px}
 .says{font-style:italic}
 .head{padding:4px 0 18px}
 .row.book{user-select:none;-webkit-user-select:none}
@@ -75,7 +75,7 @@ input[type=file]{display:none}
 <script>
 const key = location.hash.slice(1), $ = id => document.getElementById(id);
 let kindle = null, staged = [], removed = new Set(), dirty = false, busy = false;
-let locked = [], sparing = new Set(), viewingLocked = false, doubles = [], reviewing = false, separate = new Set(), tab = 'books', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
+let locked = [], sparing = new Set(), viewingLocked = false, doubles = [], reviewing = false, separate = new Set(), tab = 'focus', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
 
 async function api(path, body, raw) {
   const r = await fetch(path, {method: body === undefined ? 'GET' : 'POST', headers: {'X-Key': key},
@@ -125,7 +125,7 @@ function shown(title) {
 }
 const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
 const say = text => { message = text; footer(); };
-let edited = false;                    // sections or type size changed, whatever happens to the books
+let edited = false, focusEdited = false;                    // sections or type size changed, whatever happens to the books
 const pending = () => !!(staged.length || removed.size || edited);
 const changed = () => { edited = true; dirty = true; message = ''; render(); };
 const touched = () => { edited = true; dirty = true; message = ''; footer(); };       // while typing, leave the page alone
@@ -151,7 +151,7 @@ function footer() {
   if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
     : tab === 'focus' ? count(focused().length, 'book') + ' in focus'
     : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
-  const bar = kindle && !busy && !message && (tab === 'books' ? !reviewing && !viewingLocked : tab === 'sections' && inside !== null) ? selectionBar() : null;
+  const bar = kindle && !busy && !message && (tab === 'books' ? !reviewing && !viewingLocked && !viewingTitles : tab === 'sections' && inside !== null) ? selectionBar() : null;
   if (bar) $('message').replaceChildren(...bar.filter(Boolean));
   else $('message').textContent = text;
   $('send').hidden = !dirty || busy || !kindle || !!bar;
@@ -195,6 +195,7 @@ function selectionBar() {
   const staying = picks.filter(b => !removed.has(b.path) && !String(b.path).startsWith('?'));
   return [el('span', {textContent: (picks.length === 1 ? 'One book' : words(picks.length) + ' books') + ' chosen.'}),
     here ? button('take out', () => { here.titles = here.titles.filter(t => !titles.includes(t)); chosen.clear(); changed(); }) : null,
+    focusActions(picks),
     button('file under…', () => { filing = true; render(); }),
     staying.length ? button('remove', () => {
       for (const b of staying) if (b.token) staged = staged.filter(x => x !== b); else removed.add(b.path);
@@ -218,6 +219,7 @@ function booksPage() {
   const add = button(books.length ? 'add a book' : 'choose one', () => $('add').click(), 'text');
   if (!books.length) return [el('div', {className: 'empty', textContent: 'Drop a book or a folder anywhere.'}), add];
   if (viewingLocked && lockedBooks().length) return lockedPage();
+  if (viewingTitles && proposals.length) return reviewPage();
   if (reviewing && doubles.length) return doublesPage();
   const notice = doubles.length ? el('div', {className: 'notice'},
     count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once. ',
@@ -227,7 +229,9 @@ function booksPage() {
   const barred = shut ? el('div', {className: 'notice'}, count(shut, 'book') + (shut === 1 ? ' is' : ' are')
     + ' copy-protected, so the reader cannot open ' + (shut === 1 ? 'it. ' : 'them. '),
     link('have a look', () => { viewingLocked = true; render(); })) : null;
-  return [barred, notice, el('div', {}, ...listed.map(bookRow)), add];
+  const better = proposals.length ? el('div', {className: 'notice'}, count(proposals.length, 'title') + ' could be better. ',
+    link('have a look', () => { viewingTitles = true; render(); })) : null;
+  return [barred, notice, better, el('div', {}, ...listed.map(bookRow)), add];
 }
 
 /* ---- copy-protected books: listed, and removed only if you say so ---- */
@@ -245,8 +249,47 @@ function lockedPage() {
       viewingLocked = false; dirty = pending(); message = ''; render();
     }, 'text') : null, ' ', button('not now', () => { viewingLocked = false; render(); }, 'quiet'))];
 }
-async function findLocked() {
-  await working('Checking your books…', async () => { locked = (await api('/api/protected', {})).paths; message = ''; });
+/* ---- checks that run quietly behind: copy protection first, then titles and series.
+   Nothing is blocked and nothing is changed; what is found waits to be looked at. */
+let checking = null, checkRun = 0, viewingTitles = false;
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+const idle = async () => { while (busy) await pause(500); };
+function repaint() { if (!document.activeElement || !document.activeElement.matches('input')) render(); else footer(); }
+async function check() {
+  const run = ++checkRun;
+  try {
+    for (let left = 1; left && run === checkRun;) {
+      await idle();
+      const out = await api('/api/protected', {});
+      if (out.paths.length !== locked.length) { locked = out.paths; repaint(); }
+      left = out.left;
+    }
+  } catch (e) { /* the cable came out: the next look will finish it */ }
+  const queue = [...kindle.books], found = [];
+  let done = 0, failed = 0;
+  checking = {done, of: queue.length};
+  const worker = async () => {
+    while (queue.length && run === checkRun && failed < 3) {
+      const b = queue.shift();
+      await idle();
+      try {
+        const m = (await api('/api/lookup?path=' + encodeURIComponent(b.path))).match;
+        failed = 0;
+        if (m && (m.title !== b.title || m.author !== b.author))
+          found.push({path: b.path, was: b.title + ', ' + b.author, old: {title: b.title, author: b.author}, title: m.title, author: m.author, use: m.sure});
+      } catch (e) { failed++; }
+      if (run !== checkRun) return;
+      done++;
+      if (!viewingTitles) proposals = found;
+      if (checking) checking.done = done;
+      if (tab === 'kindle' || (tab === 'books' && done % 10 === 0)) repaint();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (run !== checkRun) return;
+  checking = failed >= 3 ? {failed: true} : null;
+  if (!viewingTitles) proposals = found;
+  repaint();
 }
 
 /* ---- the same book twice: the server guesses, you decide, nothing goes until you send ---- */
@@ -266,7 +309,7 @@ function doublesPage() {
       const b = byId.get(id);
       if (b.token) staged = staged.filter(s => s !== b); else removed.add(b.path);
       const kept = byId.get(group.keep).title;              // the copy that stays takes its place in a section
-      if (b.title !== kept) kindle.focus = (kindle.focus || []).map(t => t === b.title ? kept : t);
+      if (b.title !== kept && (kindle.focus || []).includes(b.title)) { kindle.focus = kindle.focus.map(t => t === b.title ? kept : t); focusEdited = edited = true; }
       if (b.title !== kept) for (const sec of kindle.sections)
         sec.titles = [...new Set(sec.titles.map(t => t === b.title ? kept : t))];
     }
@@ -327,22 +370,25 @@ function focused() {                       // the chosen ones that are still goi
   const have = new Map(allBooks().filter(b => !removed.has(b.path)).map(b => [b.title, b]));
   return [...new Set(kindle.focus || [])].map(t => have.get(t)).filter(Boolean).slice(0, MOST);
 }
+function setFocus(books) { kindle.focus = books.map(b => b.title); focusEdited = true; changed(); }
 function focusPage() {
-  const held = focused(), full = held.length >= MOST;
-  const set = books => { kindle.focus = books.map(b => b.title); changed(); };
-  const line = (b, word, act) => el('div', {className: 'row book' + (act ? '' : ' shut'), tabIndex: act ? 0 : -1,
-    onclick: act, onkeydown: e => { if (e.key === 'Enter' && act) act(); }},
-    el('div', {className: 'caps', textContent: shown(b.title)}), el('div', {className: 'under', textContent: b.author}),
-    el('div', {className: 'where', textContent: word}));
-  const others = allBooks().filter(b => !removed.has(b.path) && !held.some(h => h.title === b.title))
-    .sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}));
-  return [el('div', {className: 'notice', textContent: !held.length ? 'Choose up to four books. Your Kindle will open on them, and on nothing else.'
-      : full ? 'Four books, the most there is room for. Take one out to choose another.'
-      : 'Your Kindle opens on these. Room for ' + words(MOST - held.length).toLowerCase() + ' more.'}),
-    kindle.reader && kindle.app && kindle.installed !== kindle.app
-      ? el('div', {className: 'notice', textContent: 'Your Kindle needs the newer reader to show these: send, then press update.'}) : null,
-    held.length ? el('div', {}, ...held.map(b => line(b, 'take out', () => set(held.filter(h => h !== b))))) : null,
-    el('div', {className: 'rest'}, ...others.map(b => line(b, '', full ? null : () => set([...held, b]))))];
+  const held = focused();
+  const go = () => { tab = 'books'; chosen.clear(); message = ''; render(); scrollTo(0, 0); };
+  return [kindle.reader && kindle.app && kindle.installed !== kindle.app
+      ? el('div', {className: 'notice', textContent: 'Your Kindle needs the newer reader to show these: press update.'}) : null,
+    held.length ? el('div', {}, ...held.map(b => el('div', {className: 'row book still'},
+      el('div', {className: 'caps', textContent: shown(b.title)}), el('div', {className: 'under', textContent: b.author}),
+      el('div', {className: 'where'}, button('remove', () => setFocus(held.filter(h => h !== b)), 'quiet')))))
+      : el('div', {className: 'empty', textContent: 'Nothing in focus. Your Kindle can open on as many as four books, and nothing else.'}),
+    held.length < MOST ? button(held.length ? 'add another' : 'choose books', go, 'text')
+      : el('div', {className: 'notice', textContent: 'Four books, the most there is room for.'})];
+}
+function focusActions(picks) {             // for the foot of the page, when books are chosen
+  const held = focused(), more = picks.filter(b => !removed.has(b.path) && !held.some(h => h.title === b.title));
+  if (!more.length) return null;
+  if (held.length + more.length > MOST) return el('span', {className: 'full',
+    textContent: held.length === MOST ? 'Focus is full.' : 'Focus has room for ' + words(MOST - held.length).toLowerCase() + '.'});
+  return button('add to focus', () => { setFocus([...held, ...more]); chosen.clear(); render(); });
 }
 
 /* ---- the Kindle, in sentences ---- */
@@ -350,7 +396,7 @@ const SIZES = [[18, 'the smallest'], [20, 'small'], [22, 'medium'], [25, 'large'
 const named = version => version.replace(/^([\d.]+) (.+)$/, '$1, “$2”');
 function sentence(...parts) { return el('div', {}, ...parts); }
 function kindlePage() {
-  if (proposals.length) return reviewPage();
+  if (viewingTitles && proposals.length) return reviewPage();
   const folder = kindle.folder ? kindle.folder.split('/').filter(Boolean).pop() : '';
   const size = (SIZES.find(s => s[0] === kindle.size) || [0, 'size ' + kindle.size])[1];
   const lines = [];
@@ -359,7 +405,10 @@ function kindlePage() {
   lines.push(open && open.what === 'size'
     ? sentence(...SIZES.flatMap(([n, name]) => [button(name.replace('the ', ''), () => { open = null; kindle.size = n; changed(); }, n === kindle.size ? 'link' : ''), ' ']))
     : sentence('They are set in ', link(size, () => { open = {what: 'size'}; render(); }), ' type.'));
-  lines.push(sentence('Their titles ', link('could be checked', checkTitles), '.'));
+  lines.push(proposals.length ? sentence(count(proposals.length, 'title') + ' could be better: ', link('have a look', () => { viewingTitles = true; render(); }), '.')
+    : checking && checking.failed ? sentence('Their titles ', link('could not all be checked', check), '.')
+    : checking ? sentence('Their titles are being checked, ' + checking.done + ' of ' + checking.of + '.')
+    : sentence('Their titles are as they should be.'));
   // one sentence for the software, whatever its state
   const behind = latest && latest.version !== kindle.installed;
   lines.push(!kindle.reader ? sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.')
@@ -381,17 +430,18 @@ function kindlePage() {
   return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), extra)];
 }
 function reviewPage() {
+  const close = () => { viewingTitles = false; render(); };
   return [...proposals.map(p => {
     const field = (prop, cls, label) => el('input', {value: p[prop], className: cls, ariaLabel: label, oninput: e => { p[prop] = e.target.value; }});
     return el('div', {className: 'row' + (p.use ? '' : ' gone')}, field('title', 'caps', 'New title'), field('author', 'line', 'New author'),
-      el('div', {className: 'under'}, 'was ' + p.was + ' · ', button(p.use ? 'leave it' : 'use this', () => { p.use = !p.use; render(); })));
-  }), el('div', {}, button('write them into the books', applyTitles, 'text'), ' ',
-    button('cancel', () => { proposals = []; say(''); render(); }, 'quiet'))];
+      el('div', {className: 'under'}, 'was ' + p.was + ' · ', button(p.use ? 'leave it' : 'use this', () => { p.use = !p.use; render(); }), ' · ',
+        button('don’t ask again', () => { api('/api/dismiss', p.old); proposals = proposals.filter(x => x !== p); if (!proposals.length) viewingTitles = false; render(); })));
+  }), el('div', {}, button('write them into the books', applyTitles, 'text'), ' ', button('not now', close, 'quiet'))];
 }
 
 function render() {
   if (document.activeElement && document.activeElement.matches('#page input') && !open) { footer(); return; }
-  $('tabs').replaceChildren(...['books', 'focus', 'sections', 'kindle'].map(name =>
+  $('tabs').replaceChildren(...['focus', 'books', 'sections', 'kindle'].map(name =>
     el('button', {textContent: name, className: tab === name ? 'on' : '', type: 'button',
       onclick: () => { tab = name; open = null; inside = null; filing = false; chosen.clear(); message = busy ? message : ''; document.activeElement.blur(); render(); }})));
   const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
@@ -403,7 +453,7 @@ function render() {
 /* ---- the work ---- */
 async function load() {
   kindle = await api('/api/state');
-  staged = []; removed = new Set(); dirty = false; edited = false; chosen.clear();
+  staged = []; removed = new Set(); dirty = false; edited = false; focusEdited = false; chosen.clear();
 }
 /* EPUBs only, whatever else a folder holds; one unreadable book does not stop the rest. */
 async function addFiles(files) {
@@ -453,31 +503,15 @@ const sync = () => working('Comparing the folder with the Kindle…', async () =
   message = (any ? out.add.length + ' to add, ' + out.remove.length + ' to remove.' : 'The Kindle already matches the folder.')
     + (out.skipped.length ? ' ' + out.skipped.join(' ') : '');
 });
-function checkTitles() {
-  if (dirty) return say('Send your changes first.');
-  working('Looking up your books…', async () => {
-    const found = [];
-    let missed = 0;
-    for (const [i, b] of kindle.books.entries()) {
-      say('Looking up ' + (i + 1) + ' of ' + kindle.books.length + '…');
-      const m = (await api('/api/lookup?path=' + encodeURIComponent(b.path))).match;
-      if (!m) missed++;
-      else if (m.title !== b.title || m.author !== b.author)
-        found.push({path: b.path, was: b.title + ', ' + b.author, title: m.title, author: m.author, use: m.sure});
-    }
-    proposals = found;
-    message = (found.length ? count(found.length, 'title') + ' to look over.' : 'Your titles are as they should be.')
-      + (missed ? ' ' + count(missed, 'book') + ' not found.' : '');
-  });
-}
 function applyTitles() {
-  const chosen = proposals.filter(p => p.use);
+  const picked = proposals.filter(p => p.use);
   if (dirty) return say('Send your changes first.');
-  if (!chosen.length) return say('Choose at least one.');
+  if (!picked.length) return say('Choose at least one.');
   working('Rewriting your books. Leave the cable in…', async () => {
-    const out = await api('/api/retitle', chosen);
-    kindle = out; proposals = [];
+    const out = await api('/api/retitle', picked.map(({path, title, author}) => ({path, title, author})));
+    kindle = out; proposals = []; viewingTitles = false;
     message = 'Changed ' + out.changed + '. ' + (out.failed.length ? 'Left as they were: ' + out.failed.join('; ') : 'You can unplug the Kindle.');
+    setTimeout(check);
   });
 }
 function checkUpdates() {
@@ -554,18 +588,21 @@ for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(ty
 });
 $('send').onclick = () => working('Sending. Leave the cable in…', async () => {
   kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
-    authors: kindle.authors, size: kindle.size, focus: focused().map(b => b.title)});
-  staged = []; removed = new Set(); dirty = false; edited = false; chosen.clear();
+    authors: kindle.authors, size: kindle.size, ...(focusEdited ? {focus: focused().map(b => b.title)} : {})});
+  staged = []; removed = new Set(); dirty = false; edited = false; focusEdited = false; chosen.clear();
   message = 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);
+  setTimeout(check);
 });
+/* The Kindle can change the focus list too: coming back to the window reads it again. */
+window.addEventListener('focus', () => { if (kindle && !dirty && !busy && !chosen.size && !viewingTitles) load().then(render, () => {}); });
 setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 /* Look for a newer version once, quietly, when the page opens. */
 $('renew').onclick = renew;
 api('/api/latest').then(m => { latest = m; if (!busy) render(); }, e => { signin = e.message.includes('Sign in'); });
 (async function connect() {
-  try { await load(); message = ''; render(); findDoubles().catch(() => {}).then(findLocked); }
+  try { await load(); message = ''; render(); findDoubles().catch(() => {}); check(); }
   catch (e) { render(); say(e.message); setTimeout(connect, 3000); }
 })();
 </script>

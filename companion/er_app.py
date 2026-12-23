@@ -129,6 +129,7 @@ class Companion:
     def __init__(self, device):
         self.device = device
         self.lock = threading.Lock()
+        self.answers = threading.Lock()   # the cache of catalogue answers, apart from the cable
         self.tmp = tempfile.mkdtemp(prefix="elegant-")
         self.staged = {}
         self.meta = {}                 # token -> (title, author) of a staged book
@@ -236,17 +237,20 @@ class Companion:
         self.meta[token] = (title, author)
         return {"token": token, "title": title, "author": author, "file": name, "size": os.path.getsize(local)}
 
-    def protected(self):
-        """Paths of the copy-protected books on the Kindle. Each is read once, then remembered."""
+    def protected(self, seconds=2.0):
+        """Paths of the copy-protected books found so far, and how many are still unexamined.
+        Each is read once ever; a call stops after a moment so the cable is never held long."""
         self._need_device()
-        known, found, out = self._load("protected.json"), {}, []
+        known, found, out, left = self._load("protected.json"), {}, [], 0
+        until = time.monotonic() + seconds
         try:
             with self._batch():
-                books = list(self._books())
-                for i, (path, e) in enumerate(books):
+                for path, e in list(self._books()):
                     key = f"{path}:{e['size']}"
                     if key not in known:
-                        self.progress = f"Checking your books: {i + 1} of {len(books)}"
+                        if time.monotonic() > until:
+                            left += 1
+                            continue
                         local = os.path.join(self.tmp, "check")
                         if not self.device.read(path, local):
                             continue
@@ -256,9 +260,8 @@ class Companion:
                     if known[key]:
                         out.append(path)
         finally:
-            self.progress = ""
             self._save("protected.json", {**known, **found})
-        return {"paths": out}
+        return {"paths": out, "left": left}
 
     def send(self, plan):
         self._need_device()
@@ -393,14 +396,32 @@ class Companion:
 
     # ---- titles and authors ----
     def lookup(self, path):
-        """What Open Library calls the book at path (as state() listed it)."""
+        """What Open Library calls the book at path (as state() listed it). Asked once per title
+        and author, then remembered; a failure to reach it is not remembered."""
         for key, (title, author) in self._load("books.json").items():
             if key.rpartition(":")[0] == path:
-                try:
-                    return {"match": er_meta.lookup(title, author)}
-                except er_meta.LookupFailed as e:
-                    raise DeviceError(str(e))
+                asked = f"{title}\n{author}"
+                with self.answers:
+                    known = self._load("lookups.json")
+                if asked not in known:
+                    try:
+                        match = er_meta.lookup(title, author)
+                    except er_meta.LookupFailed as e:
+                        raise DeviceError(str(e))
+                    with self.answers:
+                        known = self._load("lookups.json")
+                        known[asked] = match
+                        self._save("lookups.json", known)
+                return {"match": known[asked]}
         raise DeviceError("That book is no longer on the Kindle.")
+
+    def dismiss(self, title, author):
+        """"Don't ask again": remember that this book keeps its name."""
+        with self.answers:
+            known = self._load("lookups.json")
+            known[f"{title}\n{author}"] = None
+            self._save("lookups.json", known)
+        return {}
 
     def retitle(self, changes):
         """Writes new titles and authors into the books, and carries sections and author lines along."""
@@ -643,8 +664,12 @@ def make_server(companion, key, port=0):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             query = urllib.parse.parse_qs(url.query)
             try:
+                route = (method, url.path)
+                if route == ("GET", "/api/lookup"):     # only the catalogue: never waits for the cable
+                    return self.reply(200, companion.lookup(query["path"][0]))
+                if route == ("POST", "/api/dismiss"):
+                    return self.reply(200, companion.dismiss(**json.loads(body)))
                 with companion.lock:
-                    route = (method, url.path)
                     if route == ("GET", "/api/state"):
                         out = companion.state()
                     elif route == ("POST", "/api/stage"):
@@ -661,8 +686,6 @@ def make_server(companion, key, port=0):
                         out = companion.choose_folder()
                     elif route == ("POST", "/api/sync"):
                         out = companion.sync()
-                    elif route == ("GET", "/api/lookup"):
-                        out = companion.lookup(query["path"][0])
                     elif route == ("POST", "/api/retitle"):
                         out = companion.retitle(json.loads(body))
                     elif route == ("GET", "/api/latest"):

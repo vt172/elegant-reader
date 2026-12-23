@@ -18,6 +18,7 @@ typedef struct {
     VEC(LBook) books;
     VEC(Section) sections;
     char *focus[4]; int n_focus;          /* the books the home page is given over to */
+    char focus_path[1024];
     struct { char *name, *line; } authors[128]; int n_authors;
     char *stock[STAGES][LINES_PER_STAGE];
     int next_deal;
@@ -25,6 +26,7 @@ typedef struct {
     char state_path[1024], retitled_path[1024];
 } Library;
 void lib_open(Library *l, const char *data_dir, const char *asset_dir);
+void lib_set_focus(Library *l, const char *const *titles, int n);   /* four at most; saved at once */
 void lib_scan(Library *l, const char *books_dir);   /* adds new .epub files */
 void lib_save(const Library *l);   /* also clears the list of renamed books */
 Stage lib_stage(const LBook *b, long now);

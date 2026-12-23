@@ -47,5 +47,7 @@ The name is part of `VERSION`.
 | 0.32 | Faulkner | The book's title heads each reading page |
 | 0.33 | Goethe | An update button at the foot of the app |
 | 0.34 | Hardy | Focus: up to four books on the home page |
+| 0.35 | Ibsen | Book checks run behind, once each |
+| 0.36 | Joyce | Focus comes first, and the Kindle can change it too |
 
-Next: I.
+Next: K.

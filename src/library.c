@@ -51,6 +51,20 @@ static void load_focus(Library *l, const char *dir) {
     }
     fclose(f);
 }
+/* The companion app reads and writes the same file, so it is never left half written. */
+void lib_set_focus(Library *l, const char *const *titles, int n) {
+    char *kept[4], tmp[1040];
+    if (n > 4) n = 4;
+    for (int i = 0; i < n; i++) kept[i] = xstrdup(titles[i]);    /* they may be the old list's own */
+    for (int i = 0; i < l->n_focus; i++) free(l->focus[i]);
+    for (int i = 0; i < n; i++) l->focus[i] = kept[i];
+    l->n_focus = n;
+    snprintf(tmp, sizeof tmp, "%s.tmp", l->focus_path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    for (int i = 0; i < n; i++) fprintf(f, "%s\n", l->focus[i]);
+    if (!fclose(f)) rename(tmp, l->focus_path);
+}
 /* authors.txt: "Name | line" */
 static void load_authors(Library *l, const char *dir) {
     char path[1024], line[512];
@@ -120,6 +134,7 @@ void lib_open(Library *l, const char *data_dir, const char *asset_dir) {
     snprintf(l->retitled_path, sizeof l->retitled_path, "%s/retitled.txt", data_dir);
     load_stock(l, asset_dir);
     load_sections(l, data_dir);
+    snprintf(l->focus_path, sizeof l->focus_path, "%s/focus.txt", data_dir);
     load_focus(l, data_dir);
     load_authors(l, data_dir);
     load_state(l);

@@ -292,6 +292,30 @@ class Focus(unittest.TestCase):
         self.assertEqual(self.app.send({"focus": []})["focus"], [])
 
 
+class Cached(unittest.TestCase):
+    setUp, device, put = Folder.setUp, Folder.device, Folder.put
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def test_the_catalogue_is_asked_once_and_dismissal_sticks(self):
+        self.put("documents/a.epub", epub("Mort", "Terry Pratchett"))
+        self.app.state()
+        asked = []
+        real = er_meta.lookup
+        er_meta.lookup = lambda t, a: asked.append(t) or {"title": "Discworld, Book 4: Mort", "author": a, "sure": True}
+        self.addCleanup(setattr, er_meta, "lookup", real)
+        for _ in range(3):
+            self.assertEqual(self.app.lookup("documents/a.epub")["match"]["title"], "Discworld, Book 4: Mort")
+        self.assertEqual(asked, ["Mort"])
+        self.app.dismiss("Mort", "Terry Pratchett")
+        self.assertIsNone(self.app.lookup("documents/a.epub")["match"])
+
+    def test_protection_is_checked_a_little_at_a_time(self):
+        self.put("documents/a.epub", epub("A", "A"))
+        books = len(self.app.state()["books"])
+        self.assertEqual(self.app.protected(seconds=-1)["left"], books)
+        self.assertEqual(self.app.protected()["left"], 0)
+
+
 class Series(unittest.TestCase):
     @staticmethod
     def found(**extra):

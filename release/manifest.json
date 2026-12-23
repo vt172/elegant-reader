@@ -1,9 +1,9 @@
 {
- "version": "0.34 Hardy",
- "notes": "Focus: up to four books on the home page.",
+ "version": "0.36 Joyce",
+ "notes": "Focus first and editable on the Kindle; book checks run behind, once each.",
  "files": {
-  "documents/elegant-reader.sh": "0ed114ec1afd52141d0a0f3533267e00bd31da8b19a8889ae4732bdeb6a29d1f",
-  "extensions/elegant-reader/VERSION": "91a2a160635d9c5dbac05b8491c04c874222d4b2f7ecf51a3d598ca1692382cd",
+  "documents/elegant-reader.sh": "ff6ae0bcb39904dce3326867bb504b2efc255a6883797f6c0df0ef558347cb68",
+  "extensions/elegant-reader/VERSION": "360ea989d8cf540f9c68c88ae07f767b23ca4d73a531516d2e24d767722ba962",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "07caf09254fc5f5fcf273b623719531612815c55881e4d23f734387f8a1df2eb",
+  "extensions/elegant-reader/elegant-reader": "620b9a73268b402f16365e7f860c45676daf62aad789a2b2967fe22d661cf35e",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
  },
@@ -21,12 +21,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "91a2a160635d9c5dbac05b8491c04c874222d4b2f7ecf51a3d598ca1692382cd",
+  "VERSION": "360ea989d8cf540f9c68c88ae07f767b23ca4d73a531516d2e24d767722ba962",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
-  "er_app.py": "dad728bfcf01e392e57e7d50e7818a9ec49deb808c865bafc1a3db189f287c77",
+  "er_app.py": "91075a62aec2e3ed4b6abb9703ec7e8838826cf64b4d4b2f5b125784ed9cf25d",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
   "er_mtp.py": "d7b87149d02a69e1bff1682b46942a01ac1926cbc4efc354b1ce9b6a544b9c66",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "6f2e9c1e3cf7f1ec91a7395dae8ee9c0584cfabcc42884d8b80d8027f0939c92"
+  "index.html": "adb0fc08dff896d5c93c7a8f97430144f0381f8bb8c8424291150ba0b6a630eb"
  }
 }

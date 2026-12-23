@@ -258,7 +258,14 @@ static void test_focus(const Config *cfg, Canvas *c) {
     free(l);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
-    tap(u, c, 268, 280);
+    ui_event(u, (Event){E_HOLD, 536, 500, 536, 500}); ui_draw(u, c);     /* hold the first: take it out */
+    tap(u, c, 268, 420);
+    char line[256];
+    f = fopen(path, "r");
+    OK(f && fgets(line, sizeof line, f) && !strcmp(line, "Persuasion\n"));
+    OK(!fgets(line, sizeof line, f));
+    fclose(f);
+    tap(u, c, 268, 360);                                      /* the one left opens with a tap */
     ui_free(u);
     remove(path);
 }

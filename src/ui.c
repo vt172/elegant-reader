@@ -12,12 +12,12 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -29,7 +29,8 @@ struct Ui {
     Canvas *c;
     Screen screen, back;
     View view;
-    int view_page, found_page, contents_page, dict_page, section, section_page;
+    int view_page, found_page, contents_page, dict_page, section, section_page, pick;
+    Screen from;                           /* where a held book was held */
     VEC(Button) buttons;
     bool quit, dark, dragging;
     char query[64];
@@ -682,6 +683,23 @@ static void draw_focus(Ui *u, LBook **books, int n, long now) {
         T(u, 0, y + 86, 536, F_ITALIC, 22, 28, CENTER, 0, fit(u, F_ITALIC, 22, 0, s, 440));
         btn(u, 30, y + 8, 476, each - 16, A_OPEN, book_index(u, books[i]));
     }
+    if (n < 4) {
+        T(u, 0, 604, 536, F_ITALIC, 20, 28, CENTER, 0, "Hold any book to add it here.");
+        btn(u, 90, 592, 356, 50, A_ALL, 0);
+    }
+}
+/* The books in focus that are still on the shelf, in the order they were chosen. */
+static int focused(Ui *u, const char **titles) {
+    int k = 0;
+    for (int f = 0; f < u->lib.n_focus; f++)
+        for (int i = 0; i < u->lib.books.n; i++)
+            if (!strcasecmp(u->lib.books.d[i].title, u->lib.focus[f])) { titles[k++] = u->lib.focus[f]; break; }
+    return k;
+}
+static int in_focus(const char **titles, int n, const char *title) {
+    for (int i = 0; i < n; i++)
+        if (!strcasecmp(titles[i], title)) return i;
+    return -1;
 }
 static void draw_home(Ui *u) {
     long now = time(NULL);
@@ -931,6 +949,29 @@ static void draw_section(Ui *u) {
     free(v);
 }
 
+/* A held book: keep it in focus, or let it go. */
+static void draw_pick(Ui *u) {
+    LBook *b = &u->lib.books.d[u->pick];
+    const char *titles[4];
+    int n = focused(u, titles);
+    bool held = in_focus(titles, n, b->title) >= 0;
+    float size = 56;
+    const char *name = lib_shown(b->title);
+    while (size > 32 && tw(u, F_REGULAR, size, name, 0) > 440) size -= 4;
+    T(u, 0, 180, 536, F_REGULAR, size, 70, CENTER, 0, fit(u, F_REGULAR, size, 0, name, 440));
+    T(u, 0, 260, 536, F_ITALIC, 24, 30, CENTER, 0, fit(u, F_ITALIC, 24, 0, b->author, 440));
+    box(u, 208, 330, 120, 1, INK);
+    if (held || n < 4) {
+        T(u, 0, 400, 536, F_REGULAR, 30, 40, CENTER, 0, held ? "Take out of focus" : "Add to focus");
+        btn(u, 60, 388, 416, 66, A_FOCUS, 0);
+    } else {
+        T(u, 0, 390, 536, F_ITALIC, 24, 34, CENTER, 0, "Four books are in focus already.");
+        T(u, 0, 426, 536, F_ITALIC, 24, 34, CENTER, 0, "Take one out first.");
+    }
+    T(u, 0, 660, 536, F_REGULAR, 19, 0, CENTER, .14f, "BACK");
+    btn(u, 168, 640, 200, 70, A_UNPICK, 0);
+}
+
 static const char *KEYS[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
 static void draw_search(Ui *u) {
     if (u->in_book) {
@@ -1109,6 +1150,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_HOME: draw_home(u); break;
     case S_ALL: draw_all(u); break;
     case S_SECTION: draw_section(u); break;
+    case S_PICK: draw_pick(u); break;
     case S_SEARCH: draw_search(u); break;
     case S_FOUND: draw_found(u); break;
     case S_PASSAGES: draw_passages(u); break;
@@ -1130,6 +1172,15 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_VIEW: u->view = (View)arg; u->view_page = 0; return go(u, S_ALL);
     case A_SECTION: u->section = arg; u->section_page = 0; return go(u, S_SECTION);
     case A_SECTIONS: return go(u, S_ALL);            /* back to the page of sections you left */
+    case A_UNPICK: return go(u, u->from);
+    case A_FOCUS: {
+        const char *titles[5];
+        int n = focused(u, titles), at = in_focus(titles, n, u->lib.books.d[u->pick].title);
+        if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); n--; }
+        else if (n < 4) titles[n++] = u->lib.books.d[u->pick].title;
+        lib_set_focus(&u->lib, titles, n);
+        return go(u, u->from);
+    }
     case A_SEARCH: u->query[0] = 0; u->found_page = 0; u->in_book = false; return go(u, S_SEARCH);
     case A_SEARCH_BOOK: u->query[0] = 0; u->in_book = true; return go(u, S_SEARCH);
     case A_PASSAGE: {
@@ -1232,7 +1283,18 @@ Refresh ui_event(Ui *u, Event e) {
         }
         return R_NONE;
     case E_HOLD: {
-        if (u->screen != S_READ) return tap(u, e.x, e.y);
+        if (u->screen != S_READ) {
+            float mx = e.x / u->s, my = e.y / u->s;
+            for (int i = u->buttons.n - 1; i >= 0; i--) {
+                Button b = u->buttons.d[i];
+                if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) {
+                    if (b.a != A_OPEN) break;
+                    u->from = u->screen; u->pick = b.arg;
+                    return go(u, S_PICK);
+                }
+            }
+            return tap(u, e.x, e.y);
+        }
         char w[64], w2[64];
         int a = word_at(u, e.x0, e.y0, w, sizeof w);
         if (a < 0) return R_NONE;
