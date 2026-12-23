@@ -316,6 +316,19 @@ class Cached(unittest.TestCase):
         self.assertEqual(self.app.protected()["left"], 0)
 
 
+class Away(unittest.TestCase):
+    setUp, device, put = Folder.setUp, Folder.device, Folder.put
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def test_the_last_list_is_kept_for_when_the_kindle_is_gone(self):
+        self.put("documents/a.epub", epub("Remembered", "A"))
+        seen = self.app.state()
+        self.app.device.connect = lambda: False
+        self.assertEqual(self.app.shelf()["books"], seen["books"])
+        with self.assertRaises(er_app.DeviceError):
+            self.app.state()
+
+
 class Series(unittest.TestCase):
     @staticmethod
     def found(**extra):

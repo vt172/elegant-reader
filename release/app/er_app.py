@@ -204,7 +204,7 @@ class Companion:
             books.append({"path": path, "title": cache[key][0], "author": cache[key][1], "size": e["size"]})
         self._save("books.json", cache)
         size = self._text(f"{DATA}/size.txt").strip()
-        return {"books": sorted(books, key=lambda b: b["title"].lower()),
+        shelf = {"books": sorted(books, key=lambda b: b["title"].lower()),
                 "sections": parse_sections(self._text(f"{DATA}/sections.txt")),
                 "authors": parse_authors(self._text(f"{DATA}/authors.txt")),
                 "focus": [t for t in self._text(f"{DATA}/focus.txt").splitlines() if t],
@@ -215,6 +215,12 @@ class Companion:
                 "reader": bool(self.device.entry(f"{APP}/elegant-reader")),
                 "free": self.device.free(),
                 "backup": os.path.exists(os.path.join(HOME, "backup", "elegant-reader"))}
+        self._save("shelf.json", shelf)         # what to show while the Kindle is away
+        return shelf
+
+    def shelf(self):
+        """The Kindle as it was last seen; {} if it never has been."""
+        return self._load("shelf.json")
 
     # ---- changing ----
     def stage(self, name, data):
@@ -665,6 +671,8 @@ def make_server(companion, key, port=0):
             query = urllib.parse.parse_qs(url.query)
             try:
                 route = (method, url.path)
+                if route == ("GET", "/api/shelf"):
+                    return self.reply(200, companion.shelf())
                 if route == ("GET", "/api/lookup"):     # only the catalogue: never waits for the cable
                     return self.reply(200, companion.lookup(query["path"][0]))
                 if route == ("POST", "/api/dismiss"):

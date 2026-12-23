@@ -61,6 +61,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);padding:0 
 footer>div{border-top:1px solid var(--ink);padding-top:14px;font-style:italic;color:var(--soft)}
 footer>div{position:relative}
 #renew{position:absolute;right:0;top:14px;font-size:17px;color:var(--soft)}
+#send:disabled{color:var(--soft);border-color:transparent;cursor:default}
 #send{font-style:normal;color:var(--ink);border-bottom:2px solid var(--ink);margin-left:14px}
 .over{outline:1px solid var(--ink);outline-offset:-10px}
 input[type=file]{display:none}
@@ -125,7 +126,7 @@ function shown(title) {
 }
 const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
 const say = text => { message = text; footer(); };
-let edited = false, focusEdited = false;                    // sections or type size changed, whatever happens to the books
+let edited = false, focusEdited = false, away = false;                    // sections or type size changed, whatever happens to the books
 const pending = () => !!(staged.length || removed.size || edited);
 const changed = () => { edited = true; dirty = true; message = ''; render(); };
 const touched = () => { edited = true; dirty = true; message = ''; footer(); };       // while typing, leave the page alone
@@ -148,6 +149,7 @@ function footer() {
   let text = message;
   if (!text && dirty) text = [adds && count(adds, 'book') + ' waiting.', outs && count(outs, 'book') + ' to remove.']
     .filter(Boolean).join(' ') || 'Changes waiting.';
+  if (!text && kindle && away && !dirty) text = 'Your Kindle is away. This is what was on it.';
   if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
     : tab === 'focus' ? count(focused().length, 'book') + ' in focus'
     : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
@@ -155,7 +157,9 @@ function footer() {
   if (bar) $('message').replaceChildren(...bar.filter(Boolean));
   else $('message').textContent = text;
   $('send').hidden = !dirty || busy || !kindle || !!bar;
-  $('renew').hidden = busy || !kindle || !!bar || dirty;           // never in the way of unsent changes
+  $('send').textContent = away ? 'plug in your Kindle to send' : 'send to Kindle';
+  $('send').disabled = away;
+  $('renew').hidden = busy || !kindle || away || !!bar || dirty;           // never in the way of unsent changes
 }
 
 /* ---- books ---- */
@@ -595,15 +599,32 @@ $('send').onclick = () => working('Sending. Leave the cable in…', async () => 
   setTimeout(check);
 });
 /* The Kindle can change the focus list too: coming back to the window reads it again. */
-window.addEventListener('focus', () => { if (kindle && !dirty && !busy && !chosen.size && !viewingTitles) load().then(render, () => {}); });
+window.addEventListener('focus', () => { if (kindle && !away && !dirty && !busy && !chosen.size && !viewingTitles) load().then(render, () => {}); });
 setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 /* Look for a newer version once, quietly, when the page opens. */
 $('renew').onclick = renew;
 api('/api/latest').then(m => { latest = m; if (!busy) render(); }, e => { signin = e.message.includes('Sign in'); });
+/* With the cable out, the last list seen stands in; what is changed meanwhile waits,
+   and is laid over the Kindle's own list when it comes back. */
+async function arrive() {
+  const fresh = await api('/api/state');
+  if (away && edited) { fresh.sections = kindle.sections; fresh.size = kindle.size; fresh.authors = kindle.authors; }
+  if (away && focusEdited) fresh.focus = kindle.focus;
+  if (!away) { staged = []; removed = new Set(); dirty = edited = focusEdited = false; chosen.clear(); }
+  kindle = fresh; away = false;
+}
 (async function connect() {
-  try { await load(); message = ''; render(); findDoubles().catch(() => {}); check(); }
-  catch (e) { render(); say(e.message); setTimeout(connect, 3000); }
+  try {
+    await arrive(); message = ''; render(); findDoubles().catch(() => {}); check();
+  } catch (e) {
+    if (!kindle) {
+      const last = await api('/api/shelf').catch(() => ({}));
+      if (last.books) { kindle = last; away = true; render(); findDoubles().catch(() => {}); }
+    }
+    if (!away) { render(); say(e.message); }
+    setTimeout(connect, 3000);
+  }
 })();
 </script>
 </body>

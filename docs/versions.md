@@ -50,5 +50,6 @@ The name is part of `VERSION`.
 | 0.35 | Ibsen | Book checks run behind, once each |
 | 0.36 | Joyce | Focus comes first, and the Kindle can change it too |
 | 0.37 | Keats | Says plainly that focus limits only the first page |
+| 0.38 | London | The app remembers the books while the Kindle is away |
 
-Next: L.
+Next: M.
