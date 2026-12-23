@@ -322,8 +322,10 @@ static void draw_page(Ui *u, bool folio) {
     Page pg = u->lay.pages.d[u->page];
     edges(u, fraction(u));
     int battery = u->cfg.dev.battery();
-    if (folio && battery >= 0 && battery <= 15 && !u->cfg.dev.charging())
-        T(u, 0, 18, 536, F_ITALIC, 18, 0, CENTER, 0, "Battery low. Time to charge.");
+    bool low = battery >= 0 && battery <= 15 && !u->cfg.dev.charging();
+    if (folio)                                  /* the running head: the book, or a warning in its place */
+        T(u, 60, 18, 416, F_ITALIC, 18, 0, CENTER, 0, low ? "Battery low. Time to charge."
+          : fit(u, F_ITALIC, 18, 0, lib_shown(u->lib.books.d[u->cur].title), 416));
     if (!u->page) {
         char num[16]; const char *name;
         split_title(ch->title, num, sizeof num, &name);

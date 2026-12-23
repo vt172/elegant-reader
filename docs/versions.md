@@ -44,5 +44,6 @@ The name is part of `VERSION`.
 | 0.29 | Cervantes | Copy-protected books are listed for removal |
 | 0.30 | Dante | A section opens as its own page |
 | 0.31 | Eliot | A section opens as its own page on the Kindle |
+| 0.32 | Faulkner | The book's title heads each reading page |
 
-Next: F.
+Next: G.
