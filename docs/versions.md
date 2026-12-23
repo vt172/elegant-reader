@@ -20,4 +20,6 @@ The name is part of `VERSION`.
 | 0.13 | Montaigne | The app updates itself |
 | 0.14 | Nabokov | The Mac app has its own window |
 
-Next: O.
+| 0.15 | Orwell | A Garamond icon |
+
+Next: P.
