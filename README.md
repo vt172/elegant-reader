@@ -8,12 +8,14 @@ Open `elegant-reader-simulator.html` in a current browser. It is the same code a
 Kindle program, compiled to WebAssembly. Build it with `make web`.
 
 ## Put it on the Kindle
-Requires the jailbreak and KUAL. Keep KOReader installed as a fallback.
+Requires the jailbreak, plus either KUAL or scriptlet support (from the Universal Hotfix).
+Keep KOReader installed as a fallback.
 
 1. Unzip `elegant-reader.zip` and copy the `extensions` folder to the Kindle's drive,
-   merging it with the one already there.
+   merging it with the one already there. Without KUAL, also copy
+   `documents/elegant-reader.sh` into the Kindle's `documents` folder.
 2. Put EPUB books anywhere under `documents`.
-3. Eject, open KUAL, choose **Elegant Reader**. "close" in the library returns you.
+3. Eject, then choose **Elegant Reader** in KUAL, or tap it in your library. "close" in the library returns you.
 
 If the screen stops responding, hold the power button until the Kindle restarts.
 The log is `elegant-reader/log.txt` on the Kindle's drive.

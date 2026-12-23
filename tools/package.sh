@@ -7,8 +7,9 @@ OUT=dist/extensions/elegant-reader
 rm -rf dist && mkdir -p "$OUT/assets"
 cp kindle/extensions/elegant-reader/* "$OUT/"
 cp build/elegant-reader "$OUT/"
+mkdir -p dist/documents && cp kindle/documents/elegant-reader.sh dist/documents/
 cp -r assets/fonts assets/hyph_en_US.dic assets/stock-lines.txt "$OUT/assets/"
 cp "$GCIDE_DIR/gcide.index" "$OUT/assets/"
 zcat "$GCIDE_DIR/gcide.dict.dz" > "$OUT/assets/gcide.dict"
-(cd dist && python3 -c "import shutil; shutil.make_archive('elegant-reader', 'zip', '.', 'extensions')")
+(cd dist && python3 -c "import shutil; shutil.make_archive('../build/elegant-reader', 'zip', '.')" && mv ../build/elegant-reader.zip .)
 ls -l dist/elegant-reader.zip
