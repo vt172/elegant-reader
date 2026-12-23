@@ -379,7 +379,7 @@ function focusPage() {
     held.length ? el('div', {}, ...held.map(b => el('div', {className: 'row book still'},
       el('div', {className: 'caps', textContent: shown(b.title)}), el('div', {className: 'under', textContent: b.author}),
       el('div', {className: 'where'}, button('remove', () => setFocus(held.filter(h => h !== b)), 'quiet')))))
-      : el('div', {className: 'empty', textContent: 'Nothing in focus. Your Kindle can open on as many as four books, and nothing else.'}),
+      : el('div', {className: 'empty', textContent: 'Nothing in focus. Put as many as four books on your Kindle’s first page; the others stay under All books.'}),
     held.length < MOST ? button(held.length ? 'add another' : 'choose books', go, 'text')
       : el('div', {className: 'notice', textContent: 'Four books, the most there is room for.'})];
 }
