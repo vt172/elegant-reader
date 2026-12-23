@@ -265,7 +265,7 @@ function kindlePage() {
   lines.push(sentence('Their titles ', link('could be checked', checkTitles), '.'));
   if (!kindle.reader) lines.push(sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.'));
   else if (latest && latest.version !== kindle.installed) lines.push(sentence('A newer reader ', link('is waiting', () => install(() => api('/api/update', {}))), '.'));
-  else lines.push(sentence('Your reader is ', link(named(kindle.installed || 'an early version'), checkUpdates), '.'));
+  else lines.push(sentence(kindle.installed === kindle.app ? 'Your reader and this app are ' : 'Your reader is ', link(named(kindle.installed || 'an early version'), checkUpdates), '.'));
   if (latest && latest.app_behind) lines.push(sentence('This app ', link('can be renewed', updateApp), '.'));
   const extra = el('div', {className: 'more'}, button(more ? 'less' : 'more', () => { more = !more; render(); }, 'text'));
   if (more) {
@@ -277,7 +277,7 @@ function kindlePage() {
   if (signin) extra.append(el('p', {textContent: 'Your repository is private. Paste a GitHub token that can read it:'}),
     el('p', {}, el('input', {id: 'token', type: 'password', autocomplete: 'off', placeholder: 'token, then Return',
       onkeydown: e => { if (e.key === 'Enter') saveToken(e.target.value); }})));
-  const own = kindle.app ? el('p', {className: 'own', textContent: 'This app is ' + named(kindle.app) + '.'}) : null;
+  const own = kindle.app && kindle.app !== kindle.installed ? el('p', {className: 'own', textContent: 'This app is ' + named(kindle.app) + '.'}) : null;
   return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), own, extra)];
 }
 function reviewPage() {

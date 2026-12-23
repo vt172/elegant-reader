@@ -256,6 +256,25 @@ class Sync(unittest.TestCase):
             self.app.sync()
 
 
+class Series(unittest.TestCase):
+    @staticmethod
+    def found(**extra):
+        return lambda params: {"docs": [dict(title="Mort", author_name=["Terry Pratchett"], edition_count=9, **extra)]}
+
+    def test_a_volume_is_proposed_with_its_series(self):
+        got = er_meta.lookup("Mort", "Terry Pratchett", self.found(series_name=["Discworld"], series_position=["4"]))
+        self.assertEqual(got["title"], "Discworld, Book 4: Mort")
+
+    def test_a_title_already_in_series_form_keeps_it(self):
+        for was in ("Discworld, Book 4: Mort", "Mort (Discworld, Book 4)"):
+            self.assertEqual(er_meta.lookup(was, "Terry Pratchett", self.found())["title"], "Discworld, Book 4: Mort")
+        self.assertEqual(er_meta.lookup("Mort", "Terry Pratchett", self.found())["title"], "Mort")
+
+    def test_a_volume_and_its_plain_copy_are_duplicates(self):
+        a = {"title": "Discworld, Book 4: Mort", "author": "Terry Pratchett"}
+        self.assertTrue(er_meta.same_book(a, {"title": "Mort", "author": "T. Pratchett"}))
+
+
 class Duplicates(unittest.TestCase):
     @staticmethod
     def groups(*books):

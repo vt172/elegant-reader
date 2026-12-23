@@ -22,12 +22,36 @@ class LookupFailed(Exception):
 
 
 # ---- the question ----
+# "Series, Book 2: Name" or "Name (Series, Book 2)": the same titles the reader shortens
+_MARK = re.compile(r"(^|[ (\[,:-]|(?=#))(volume|vol\.|vol|book|tome|part|no\.|#) *(\d{1,3}|[ivxl]+)(?![a-z0-9])", re.I)
+
+
+def series_of(title):
+    """(series, number, own title) if the title says it is a volume of one, else None."""
+    for m in _MARK.finditer(title):
+        rest, mark = title[m.end():], m.start(2)
+        series, own = title[:mark].strip(" ,:-"), ""
+        if re.fullmatch(r"[)\]] *", rest):
+            at = max(title.rfind("(", 0, mark), title.rfind("[", 0, mark))
+            if at >= 0:
+                own, series = title[:at].rstrip(" ,:-"), title[at + 1:mark].strip(" ,:-")
+        else:
+            found = re.match(r"[)\]]? *(?:: *|[,.-] +|[\u2013\u2014] *)(.+)$", rest)
+            own = found[1] if found else ""
+        if own:
+            return series, m[3], own
+    return None
+
+
 def tidy(title, author):
     """What to ask for: without download-site debris, series notes or subtitles."""
     parts = [p.strip() for p in title.split(" -- ")]
     title = parts[0]
     if author in ("", "Unknown") and len(parts) > 1:
         author = parts[1]
+    volume = series_of(title)
+    if volume:
+        title = volume[2]                            # ask for the book itself, not its series
     title = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title.replace("_", " "))
     title = re.split(r"\s*[:;]\s+|\s+[-–—]\s+", title)[0]
     if author == "Unknown":
@@ -76,7 +100,7 @@ def lookup(title, author, get=fetch):
     want, who = tidy(title, author)
     if not want:
         return None
-    fields = {"fields": "title,author_name,edition_count", "limit": 10}
+    fields = {"fields": "title,author_name,edition_count,series_name,series_position", "limit": 10}
     docs = get({"title": want, **({"author": who} if who else {}), **fields}).get("docs") or []
     if not docs:
         docs = get({"q": f"{want} {who}".strip(), **fields}).get("docs") or []
@@ -93,8 +117,18 @@ def lookup(title, author, get=fetch):
         rank = (round(alike, 2), d.get("edition_count") or 0)
         if not best or rank > best[0]:
             best = (rank, {"title": title_case(found), "author": same or names[0],
-                           "sure": bool(who) and alike >= 0.9})
-    return best and best[1]
+                           "sure": bool(who) and alike >= 0.9}, d)
+    if not best:
+        return None
+    match, doc = best[1], best[2]
+    # which series, and which volume of it: the catalogue's word, else what the title already said
+    names, places = doc.get("series_name") or [], doc.get("series_position") or []
+    old = series_of(title)
+    if names and places and str(places[0]).isdigit():
+        match["title"] = f"{names[0]}, Book {places[0]}: {match['title']}"
+    elif old and old[0]:
+        match["title"] = f"{old[0]}, Book {old[1]}: {match['title']}"
+    return match
 
 
 # ---- the book ----
@@ -146,6 +180,9 @@ def rewrite_epub(source, target, title, author):
 # ---- the same book twice ----
 def _parts(title):
     """(main title, subtitle, numbers): what two copies of one book have in common."""
+    volume = series_of(title)
+    if volume:
+        title = volume[2]                                       # in a series or not, it is the same book
     t = re.sub(r"[\(\[][^\)\]\d]*[\)\]]", " ", title.casefold())     # "(Penguin Classics)", not "(Vol. 2)"
     main, _, sub = t.partition(":")
     clean = lambda s: " ".join(re.sub(r"[\W_]+", " ", s).split())

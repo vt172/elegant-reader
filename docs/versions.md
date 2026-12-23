@@ -33,5 +33,6 @@ The name is part of `VERSION`.
 | 0.21 | Undset | Series books: three letters and the number first |
 | 0.22 | Voltaire | Two-figure volume numbers, sorted as shown |
 | 0.23 | Wharton | The app and the Kindle both show the version |
+| 0.24 | Xenophon | Tidying titles finds series and volumes |
 
-Next: X.
+Next: Y.
