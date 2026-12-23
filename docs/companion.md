@@ -36,6 +36,6 @@ in the Dock, and no browser. The window (`companion/app.swift`) runs the same Py
 shows its page; closing the window quits. It needs Apple's command line tools and Homebrew's libmtp.
 
 The app looks at `release/` on the main branch when its page opens and offers *Update this app*
-when its own files differ. If the repository is private, it is private, paste in a GitHub token
+when its own files differ. If the repository is private, paste in a GitHub token
 that can read it. Whoever can push to that branch decides what the app runs.
 A change to `app.swift` or to `Info.plist` still needs `make_app.sh`.

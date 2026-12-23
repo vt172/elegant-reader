@@ -3,7 +3,9 @@
 import Cocoa
 import WebKit
 
-final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
+final class App: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate {
+    // what happened, for when something goes wrong
+    let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".elegant-reader/app.log")
     var window: NSWindow!
     var web: WKWebView!
     let server = Process()
@@ -19,6 +21,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         window.isReleasedWhenClosed = false
         web = WKWebView(frame: window.contentLayoutRect)
         web.uiDelegate = self
+        web.navigationDelegate = self
         window.contentView = web
         window.center()
         window.setFrameAutosaveName("main")
@@ -27,7 +30,19 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
         start()
     }
 
+    func note(_ text: String) {
+        guard let handle = try? FileHandle(forWritingTo: log) else { return }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data(text.utf8))
+        try? handle.close()
+    }
+
+    func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) { note("window: page loaded\n") }
+
     func start() {
+        try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let files = Bundle.main.resourceURL!
         var env = ProcessInfo.processInfo.environment
         env["ER_NO_BROWSER"] = "1"
@@ -54,6 +69,7 @@ final class App: NSObject, NSApplicationDelegate, WKUIDelegate {
 
     /// The server prints its address once it is ready.
     func read(_ text: String) {
+        note(text)
         guard !shown else { return }
         output += text
         for line in output.split(separator: "\n", omittingEmptySubsequences: true).dropLast(output.hasSuffix("\n") ? 0 : 1)
