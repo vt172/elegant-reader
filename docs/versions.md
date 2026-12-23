@@ -36,4 +36,6 @@ The name is part of `VERSION`.
 | 0.24 | Xenophon | Tidying titles finds series and volumes |
 | 0.25 | Yeats | One line about the software |
 
-Next: Z.
+| 0.26 | Zola | Choose several books at once |
+
+Next: a second round, from A.

@@ -42,7 +42,7 @@ A change to `app.swift` or to `Info.plist` still needs `make_app.sh`.
 
 ## The three pages
 
-*books* lists titles; clicking one offers *file under…*, the author's line and *remove*.
+*books* lists titles; clicking selects one or several (Shift for a run), and the foot of the page offers *file under…* and *remove*.
 *sections* is edited in place. *kindle* says in sentences what can be changed: the folder, type
 size, titles and reader, with rarer things under *more*. A book or folder can be dropped anywhere,
 and *send to Kindle* appears only when something is waiting.

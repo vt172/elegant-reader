@@ -8,8 +8,8 @@
 @font-face{font-family:ER;src:url(/fonts/Regular.ttf)}
 @font-face{font-family:ER;font-style:italic;src:url(/fonts/Italic.ttf)}
 @font-face{font-family:ER;font-weight:500;src:url(/fonts/Medium.ttf)}
-:root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63;--rule:#d9d4c8}
-@media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d;--rule:#38352e}}
+:root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63;--rule:#d9d4c8;--pick:#ebe6da}
+@media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d;--rule:#38352e;--pick:#2b2923}}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--paper);color:var(--ink);font:22px/1.35 ER,Garamond,Georgia,serif;text-align:center;padding:0 24px 130px}
 header{position:sticky;top:0;z-index:1;background:var(--paper);margin:0 -24px;padding:18px 24px 0}
@@ -28,8 +28,6 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .book .caps{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .book .under{font-size:18px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .book .where{font-style:italic;font-size:17px;color:var(--soft);text-align:right}
-.book.open .under{grid-column:2/4;white-space:normal;text-align:right;overflow:visible}
-.book.open .where{display:none}
 .sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 40px;align-items:start}
 .sections .row,.sections .row:last-of-type{border-bottom:0}
 .notice{font-style:italic;color:var(--soft);font-size:19px;padding:0 0 10px}
@@ -39,8 +37,10 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .caps{font-weight:500;font-size:20px;letter-spacing:.12em;text-transform:uppercase;overflow-wrap:anywhere}
 .under{font-size:19px;color:var(--soft);min-height:26px}
 .gone .caps{text-decoration:line-through;color:var(--soft)}
-.under .acts{font-style:italic;color:var(--ink)}
 .row,.title span{cursor:pointer}
+.row.book{user-select:none;-webkit-user-select:none}
+.row.book.chosen{background:var(--pick)}
+footer #message button{font-style:italic;color:var(--ink);padding:0 8px}
 .under button{font-style:italic;padding:0 6px}
 .title{font-size:28px;line-height:1.4;position:relative}
 .title button,.quiet{color:var(--soft);font-style:italic;font-size:18px}
@@ -119,8 +119,10 @@ function shown(title) {
 }
 const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
 const say = text => { message = text; footer(); };
-const changed = () => { dirty = true; message = ''; render(); };
-const touched = () => { dirty = true; message = ''; footer(); };       // while typing, leave the page alone
+let edited = false;                    // sections or type size changed, whatever happens to the books
+const pending = () => !!(staged.length || removed.size || edited);
+const changed = () => { edited = true; dirty = true; message = ''; render(); };
+const touched = () => { edited = true; dirty = true; message = ''; footer(); };       // while typing, leave the page alone
 const allBooks = () => kindle ? [...staged, ...kindle.books] : [];
 
 async function working(text, job) {
@@ -142,40 +144,64 @@ function footer() {
     .filter(Boolean).join(' ') || 'Changes waiting.';
   if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
     : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
-  $('message').textContent = text;
-  $('send').hidden = !dirty || busy || !kindle;
+  const bar = tab === 'books' && kindle && !busy && !message && !reviewing ? selectionBar() : null;
+  if (bar) $('message').replaceChildren(...bar.filter(Boolean));
+  else $('message').textContent = text;
+  $('send').hidden = !dirty || busy || !kindle || !!bar;
 }
 
 /* ---- books ---- */
-function bookRow(b) {
-  const gone = removed.has(b.path), isOpen = open && open.book === (b.path || b.token);
-  const row = el('div', {className: 'row book' + (gone ? ' gone' : '') + (isOpen ? ' open' : ''), tabIndex: 0});
-  const under = el('div', {className: 'under'});
-  const show = what => () => { open = what && {book: b.path || b.token, what}; render(); };
-  const toggle = e => { if (!e.target.closest('button,input')) show(isOpen ? null : 'menu')(); };
-  row.onclick = toggle;
-  row.onkeydown = e => { if (e.target === row && e.key === 'Enter') toggle(e); };
-  if (isOpen && open.what === 'file') {
-    under.append(...kindle.sections.filter(s => s.name).map(s => button(s.name, () => {
-      for (const other of kindle.sections) other.titles = other.titles.filter(t => t !== b.title);
-      s.titles.push(b.title); open = null; changed();
-    })), button('a new section', () => { open = null; kindle.sections.push({name: '', line: '', titles: [b.title]}); tab = 'sections'; changed(); }, 'quiet'),
-      button('cancel', show(null), 'quiet'));
-  } else {
-    if (!isOpen) under.append(el('span', {textContent: b.author + (b.token ? ' · new' : '')}));
-    const acts = el('span', {className: 'acts'});
-    if (gone) acts.append(button('keep', () => { open = null; removed.delete(b.path); dirty = !!(staged.length || removed.size); render(); }));
-    else acts.append(button('file under…', show('file')), '·', button('remove', () => {
-      open = null;
-      if (b.token) { staged = staged.filter(s => s !== b); dirty = !!(staged.length || removed.size); render(); }
-      else { removed.add(b.path); changed(); }
-    }));
-    if (isOpen) under.append(acts);
-  }
-  row.append(el('div', {className: 'caps', textContent: shown(b.title)}), under,
-    el('div', {className: 'where', textContent: (kindle.sections.find(s => s.titles.includes(b.title)) || {}).name || ''}));
-  return row;
+/* Click to choose, click again to let go, Shift-click for a run. What can be done with
+   the chosen books sits at the foot of the page, the same for one as for many. */
+let chosen = new Set(), anchor = null, filing = false, listed = [];
+function choose(id, run) {
+  const ids = listed.map(idOf), from = ids.indexOf(anchor), to = ids.indexOf(id);
+  if (run && from >= 0) for (const x of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) chosen.add(x);
+  else { chosen.has(id) ? chosen.delete(id) : chosen.add(id); anchor = id; }
+  filing = false; message = ''; render();
 }
+const letGo = () => { chosen.clear(); anchor = null; filing = false; render(); };
+function bookRow(b) {
+  const id = idOf(b), gone = removed.has(b.path), is = chosen.has(id);
+  return el('div', {className: 'row book' + (gone ? ' gone' : '') + (is ? ' chosen' : ''), tabIndex: 0, id: 'b:' + id,
+    role: 'option', ariaSelected: String(is),
+    onmousedown: e => { if (e.shiftKey) e.preventDefault(); },          // no stray text selection
+    onclick: e => choose(id, e.shiftKey),
+    onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(id, e.shiftKey); document.getElementById('b:' + id).focus(); } }},
+    el('div', {className: 'caps', textContent: shown(b.title)}),
+    el('div', {className: 'under', textContent: b.author + (b.token ? ' · new' : '') + (gone ? ' · to be removed' : '')}),
+    el('div', {className: 'where', textContent: (kindle.sections.find(s => s.titles.includes(b.title)) || {}).name || ''}));
+}
+function selectionBar() {
+  const picks = allBooks().filter(b => chosen.has(idOf(b))), titles = picks.map(b => b.title);
+  if (!picks.length) return null;
+  const file = section => {
+    for (const other of kindle.sections) other.titles = other.titles.filter(t => !titles.includes(t));
+    section.titles.push(...new Set(titles));
+  };
+  if (filing) return [el('span', {textContent: 'File under '}),
+    ...kindle.sections.filter(s => s.name).map(s => button(s.name, () => { file(s); chosen.clear(); filing = false; changed(); })),
+    button('a new section', () => { const s = {name: '', line: '', titles: []}; kindle.sections.push(s); file(s); chosen.clear(); filing = false; tab = 'sections'; changed(); }),
+    button('cancel', () => { filing = false; render(); }, 'quiet')];
+  const staying = picks.filter(b => !removed.has(b.path));
+  return [el('span', {textContent: (picks.length === 1 ? 'One book' : words(picks.length) + ' books') + ' chosen.'}),
+    button('file under…', () => { filing = true; render(); }),
+    staying.length ? button('remove', () => {
+      for (const b of staying) if (b.token) staged = staged.filter(x => x !== b); else removed.add(b.path);
+      chosen.clear(); dirty = pending(); message = ''; render();
+    }) : null,
+    staying.length < picks.length ? button('keep', () => {
+      for (const b of picks) removed.delete(b.path);
+      chosen.clear(); dirty = pending(); render();
+    }) : null,
+    button('clear', letGo, 'quiet')];
+}
+document.addEventListener('keydown', e => {
+  if (tab !== 'books' || e.target.matches('input')) return;
+  if (e.key === 'Escape') letGo();
+  if (e.key === 'a' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); chosen = new Set(listed.map(idOf)); render(); }
+});
+
 function booksPage() {
   const books = allBooks();
   const add = button(books.length ? 'add a book' : 'choose one', () => $('add').click(), 'text');
@@ -184,7 +210,7 @@ function booksPage() {
   const notice = doubles.length ? el('div', {className: 'notice'},
     count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once. ',
     link('have a look', () => { reviewing = true; render(); })) : null;
-  const listed = [...staged, ...[...kindle.books].sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}))];
+  listed = [...staged, ...[...kindle.books].sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}))];
   return [notice, el('div', {}, ...listed.map(bookRow)), add];
 }
 
@@ -210,7 +236,7 @@ function doublesPage() {
     }
   };
   const settle = groups => { groups.forEach(drop); doubles = doubles.filter(g => !groups.includes(g)); reviewing = !!doubles.length;
-    dirty = !!(staged.length || removed.size); message = ''; render(); };
+    dirty = pending(); message = ''; render(); };
   return [el('div', {className: 'notice', textContent: 'Click the copy to keep. The others are removed when you send.'}),
     ...doubles.map(group => el('div', {className: 'group'},
       ...group.ids.map(id => {
@@ -295,7 +321,7 @@ function render() {
   if (document.activeElement && document.activeElement.matches('#page input') && !open) { footer(); return; }
   $('tabs').replaceChildren(...['books', 'sections', 'kindle'].map(name =>
     el('button', {textContent: name, className: tab === name ? 'on' : '', type: 'button',
-      onclick: () => { tab = name; open = null; message = busy ? message : ''; document.activeElement.blur(); render(); }})));
+      onclick: () => { tab = name; open = null; filing = false; chosen.clear(); message = busy ? message : ''; document.activeElement.blur(); render(); }})));
   const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
     : tab === 'books' ? booksPage() : tab === 'sections' ? sectionsPage() : kindlePage();
   $('page').replaceChildren(...page.filter(Boolean));
@@ -305,7 +331,7 @@ function render() {
 /* ---- the work ---- */
 async function load() {
   kindle = await api('/api/state');
-  staged = []; removed = new Set(); dirty = false;
+  staged = []; removed = new Set(); dirty = false; edited = false; chosen.clear();
 }
 /* EPUBs only, whatever else a folder holds; one unreadable book does not stop the rest. */
 async function addFiles(files) {
@@ -433,7 +459,7 @@ for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(ty
 $('send').onclick = () => working('Sending. Leave the cable in…', async () => {
   kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
     authors: kindle.authors, size: kindle.size});
-  staged = []; removed = new Set(); dirty = false;
+  staged = []; removed = new Set(); dirty = false; edited = false; chosen.clear();
   message = 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);
 });
