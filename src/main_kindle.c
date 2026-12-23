@@ -49,6 +49,19 @@ static void set_light(int v) {
     prop_set("com.lab126.powerd", "flIntensity", v);
 }
 
+/* asked at most once a minute: pages must not wait on it */
+static int battery_pct = -1, battery_plugged;
+static void battery_read(void) {
+    static time_t at;
+    time_t now = time(NULL);
+    if (at && now - at < 60) return;
+    at = now;
+    battery_pct = (int)prop_get("com.lab126.powerd", "battLevel", -1);
+    battery_plugged = prop_get("com.lab126.powerd", "isCharging", 0) != 0;
+}
+static int get_battery(void) { battery_read(); return battery_pct; }
+static int get_charging(void) { battery_read(); return battery_plugged; }
+
 /* ---- touch ---- */
 typedef struct { int fd, max_x, max_y; } Touch;
 static bool has_bit(const unsigned long *bits, int b) { return bits[b / (8 * sizeof *bits)] >> (b % (8 * sizeof *bits)) & 1; }
@@ -106,7 +119,7 @@ int main(int argc, char **argv) {
     fbink_get_state(&fbcfg, &st);
     fprintf(stderr, "device %s (%s), %ux%u\n", st.device_name, st.device_platform, st.view_width, st.view_height);
 
-    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light},
+    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging},
                   (int)st.view_width, (int)st.view_height};
     Canvas c = {cfg.w, cfg.h, xrealloc(NULL, (size_t)cfg.w * cfg.h)};
     Ui *u = ui_new(&cfg);

@@ -8,6 +8,7 @@ typedef struct {                                             /* the device */
     int (*wifi)(void); void (*set_wifi)(int);
     int (*airplane)(void); void (*set_airplane)(int);
     int (*light)(void); void (*set_light)(int);              /* 0..24 */
+    int (*battery)(void); int (*charging)(void);             /* percent, or -1 if unknown */
 } Device;
 typedef struct { const char *asset_dir, *data_dir, *books_dir; Device dev; int w, h; } Config;
 typedef struct Ui Ui;

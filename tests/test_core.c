@@ -147,9 +147,11 @@ static void tap(Ui *u, Canvas *c, float x, float y) {
     ui_draw(u, c);
 }
 /* Walk every screen, including an empty shelf, under the memory checker. */
+static int gb(void) { return 14; }
+static int gc(void) { return 0; }
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
-    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl}, c.w, c.h};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
     char path[600];
     snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
     Ui *u = ui_new(&cfg);

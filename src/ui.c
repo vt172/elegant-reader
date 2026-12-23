@@ -298,6 +298,9 @@ static void draw_page(Ui *u, bool folio) {
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
     Page pg = u->lay.pages.d[u->page];
     edges(u, fraction(u));
+    int battery = u->cfg.dev.battery();
+    if (folio && battery >= 0 && battery <= 15 && !u->cfg.dev.charging())
+        T(u, 0, 18, 536, F_ITALIC, 18, 0, CENTER, 0, "Battery low. Time to charge.");
     if (!u->page) {
         char num[16]; const char *name;
         split_title(ch->title, num, sizeof num, &name);
@@ -465,6 +468,15 @@ static void draw_device(Ui *u) {
     gfx_circle(u->c, (int)(x * u->s), (int)(422 * u->s), (int)(16 * u->s), INK);
     T(u, 60, 448, 120, F_ITALIC, 22, 0, LEFT, 0, "dim");
     T(u, 356, 448, 120, F_ITALIC, 22, 0, RIGHT, 0, "bright");
+    int battery = d->battery();
+    if (battery >= 0) {
+        char pct[24];
+        snprintf(pct, sizeof pct, d->charging() ? "charging, %d%%" : "%d%%", battery > 100 ? 100 : battery);
+        float w = T(u, 60, 520, 300, F_REGULAR, 24, 32, LEFT, 0, "Battery");
+        float pw = tw(u, F_REGULAR, 24, pct, 0);
+        dotted(u, 60 + w + 10, 476 - pw - 10, 543);
+        T(u, 176, 520, 300, F_REGULAR, 24, 32, RIGHT, 0, pct);
+    }
 }
 
 /* ---------------- dictionary ---------------- */

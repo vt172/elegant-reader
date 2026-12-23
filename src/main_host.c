@@ -10,6 +10,8 @@ static void set_wifi(int v) { wifi = v; }
 static int get_air(void) { return airplane; }
 static void set_air(int v) { airplane = v; }
 static int get_light(void) { return light; }
+static int get_battery(void) { const char *e = getenv("ER_BATTERY"); return e ? atoi(e) : 62; }
+static int get_charging(void) { return 0; }
 static void set_light(int v) { light = v; }
 
 static void shot(Ui *u, Canvas *c, const char *path) {
@@ -22,7 +24,7 @@ static void shot(Ui *u, Canvas *c, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc != 4) { fprintf(stderr, "usage: %s ASSETS DATA BOOKS\n", argv[0]); return 2; }
-    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light}, 1072, 1448};
+    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging}, 1072, 1448};
     Ui *u = ui_new(&cfg);
     if (!u) return 1;
     Canvas c = {cfg.w, cfg.h, xrealloc(NULL, (size_t)cfg.w * cfg.h)};
