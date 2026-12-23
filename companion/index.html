@@ -35,7 +35,7 @@ input[type=file]{display:none}
 </head>
 <body>
 <main>
-  <header><h1>Elegant Reader</h1><span id="status" class="soft">Looking for your Kindle…</span></header>
+  <header><h1>Elegant Reader</h1><span><span id="status" class="soft">Looking for your Kindle…</span> <button id="quit" class="quiet">Quit</button></span></header>
   <div>
     <h2>Books</h2>
     <ul id="books"></ul>
@@ -287,6 +287,13 @@ $('rollback').onclick = () => install(() => api('/api/rollback', {}));
 $('saveToken').onclick = () => working('Saving…', async () => {
   await api('/api/token', {token: $('token').value}); $('token').value = ''; $('signin').hidden = true; say('Saved. Check again.');
 });
+setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
+$('quit').onclick = async () => {
+  if (dirty && !confirm('Quit without sending your changes to the Kindle?')) return;
+  try { await api('/api/quit', {}); } catch (e) { return say(e.message); }
+  dirty = false;
+  document.body.textContent = 'Elegant Reader has quit. You can close this tab.';
+};
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 (async function connect() {
   try { await load(); say(''); render(); }

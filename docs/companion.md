@@ -28,3 +28,9 @@ lines follow the new names; the reader (0.8 or later) rereads the books listed i
 Choose a folder on the Mac and press *Sync now*. Books the Kindle lacks, and books whose file in
 the folder changed, are listed to be added. A removal is listed only for a book that was in the
 folder and no longer is. Nothing changes until *Send to Kindle*; "keep" drops a removal for good.
+
+## As a Mac app
+
+`sh companion/make_app.sh` builds *Elegant Reader.app* into Applications. Opening it shows the
+page in the browser; opening it again shows the same one. It quits from the *Quit* button, or
+by itself after 15 minutes with no page open. It uses the Mac's own Python and Homebrew's libmtp.

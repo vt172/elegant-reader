@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -112,6 +113,7 @@ class Companion:
         self.progress = ""             # what a long job is doing, for the page to show
         self.from_folder = {}          # token -> fingerprint of a book staged by a sync
         self.gone = {}                 # Kindle path -> name, books a sync proposed to remove
+        self.seen = time.monotonic()   # when a page last spoke to us
         os.makedirs(HOME, mode=0o700, exist_ok=True)
 
     # ---- small stores on this computer ----
@@ -523,6 +525,12 @@ def make_server(companion, key, port=0):
                     return self.reply(200, f.read(), "text/html; charset=utf-8")
             if not secrets.compare_digest(self.headers.get("X-Key", ""), key):
                 return self.reply(403, {"error": "forbidden"})
+            companion.seen = time.monotonic()
+            if method == "POST" and url.path == "/api/quit":
+                if companion.lock.locked():
+                    return self.reply(409, {"error": "Wait for the current job to finish."})
+                self.reply(200, {})
+                return threading.Thread(target=self.server.shutdown).start()
             if method == "GET" and url.path == "/api/progress":     # answered while a job runs
                 return self.reply(200, {"progress": companion.progress})
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -574,23 +582,66 @@ def make_server(companion, key, port=0):
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
+IDLE = 15 * 60          # the app has no window: it leaves once no page has spoken for this long
+
+
+def alert(message):
+    """Say why it did not start: an app has no terminal to print in."""
+    subprocess.run(["osascript", "-e", "on run argv", "-e", "tell me to activate",
+                    "-e", 'display alert "Elegant Reader" message (item 1 of argv)', "-e", "end run", message])
+
+
+def running():
+    """The address of a server already up, or None."""
+    try:
+        with open(os.path.join(HOME, "running.json"), encoding="utf-8") as f:
+            url, key = json.load(f)["url"].split("#")
+        request = urllib.request.Request(url + "api/progress", headers={"X-Key": key})
+        urllib.request.urlopen(request, timeout=3).close()
+        return f"{url}#{key}"
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def quit_when_idle(companion, server):
+    while time.monotonic() - companion.seen < IDLE or companion.lock.locked():
+        time.sleep(10)
+    server.shutdown()
+
+
 def main():
+    app = bool(os.environ.get("ER_APP"))
+    browser = not os.environ.get("ER_NO_BROWSER")
+    if app and (url := running()):
+        if browser:
+            webbrowser.open(url)
+        return
     try:
         companion = Companion(open_device())
     except DeviceError as e:
+        if app:
+            alert(str(e))
         sys.exit(str(e))
     key = secrets.token_urlsafe(24)
     server = make_server(companion, key)
     url = f"http://127.0.0.1:{server.server_address[1]}/#{key}"
+    note = os.path.join(HOME, "running.json")
+    if app:
+        with open(os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"url": url}, f)
+        threading.Thread(target=quit_when_idle, args=(companion, server), daemon=True).start()
     print("Elegant Reader is open in your browser. Leave this window open; press Ctrl-C to quit.")
     print(url)
-    if not os.environ.get("ER_NO_BROWSER"):
+    if browser:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if app:
+            with contextlib.suppress(OSError):
+                os.remove(note)
         companion.device.close()
         shutil.rmtree(companion.tmp, ignore_errors=True)
 
