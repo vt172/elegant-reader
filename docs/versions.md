@@ -40,4 +40,6 @@ The name is part of `VERSION`.
 
 | 0.27 | Atwood | Long sections fold after five titles |
 
-Next: B.
+| 0.28 | Brontë | Sections fold after three titles |
+
+Next: C.
