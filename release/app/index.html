@@ -24,16 +24,11 @@ main,footer>div{width:500px;max-width:100%;margin:0 auto}
 .caps{font-weight:500;font-size:20px;letter-spacing:.12em;text-transform:uppercase;overflow-wrap:anywhere}
 .under{font-size:19px;color:var(--soft);min-height:26px}
 .gone .caps{text-decoration:line-through;color:var(--soft)}
-.under .acts{display:none;font-style:italic;color:var(--ink)}
-.row:hover .acts,.row:focus-within .acts{display:inline}
-.row:hover .who,.row:focus-within .who{display:none}
-.row.open .acts,.row.open .who{display:none}
+.under .acts{font-style:italic;color:var(--ink)}
+.row,.title span{cursor:pointer}
 .under button{font-style:italic;padding:0 6px}
 .title{font-size:28px;line-height:1.4;position:relative}
-.title button{position:absolute;left:100%;margin-left:8px;top:8px;white-space:nowrap}
 .title button,.quiet{color:var(--soft);font-style:italic;font-size:18px}
-.title button,.hover{visibility:hidden}
-.title:hover button,.title:focus-within button,.row:hover .hover,.row:focus-within .hover{visibility:visible}
 input{font:inherit;color:inherit;background:none;border:0;width:100%;text-align:center}
 input:focus{outline:0;border-bottom:1px solid var(--soft)}
 input.caps{color:var(--ink)}
@@ -110,27 +105,31 @@ function bookRow(b) {
   const row = el('div', {className: 'row' + (gone ? ' gone' : '') + (isOpen ? ' open' : ''), tabIndex: 0});
   const under = el('div', {className: 'under'});
   const show = what => () => { open = what && {book: b.path || b.token, what}; render(); };
+  const toggle = e => { if (!e.target.closest('button,input')) show(isOpen ? null : 'menu')(); };
+  row.onclick = toggle;
+  row.onkeydown = e => { if (e.target === row && e.key === 'Enter') toggle(e); };
   if (isOpen && open.what === 'file') {
     under.append(...kindle.sections.filter(s => s.name).map(s => button(s.name, () => {
       for (const other of kindle.sections) other.titles = other.titles.filter(t => t !== b.title);
       s.titles.push(b.title); open = null; changed();
     })), button('a new section', () => { open = null; kindle.sections.push({name: '', line: '', titles: [b.title]}); tab = 'sections'; changed(); }, 'quiet'),
       button('cancel', show(null), 'quiet'));
-  } else if (isOpen) {
+  } else if (isOpen && open.what === 'line') {
     const lines = new Map(kindle.authors);
     under.append(el('input', {className: 'line', value: lines.get(b.author) || '', placeholder: 'a line about ' + b.author,
       oninput: e => { lines.set(b.author, e.target.value); kindle.authors = [...lines]; touched(); },
       onkeydown: e => { if (e.key === 'Enter' || e.key === 'Escape') { open = null; render(); } },
       onblur: () => { open = null; setTimeout(render, 150); }}));
   } else {
-    under.append(el('span', {className: 'who', textContent: b.author + (b.token ? ' · new' : '')}));
+    if (!isOpen) under.append(el('span', {textContent: b.author + (b.token ? ' · new' : '')}));
     const acts = el('span', {className: 'acts'});
-    if (gone) acts.append(button('keep', () => { removed.delete(b.path); dirty = !!(staged.length || removed.size); render(); }));
+    if (gone) acts.append(button('keep', () => { open = null; removed.delete(b.path); dirty = !!(staged.length || removed.size); render(); }));
     else acts.append(button('file under…', show('file')), '·', button('the author’s line', show('line')), '·', button('remove', () => {
+      open = null;
       if (b.token) { staged = staged.filter(s => s !== b); dirty = !!(staged.length || removed.size); render(); }
       else { removed.add(b.path); changed(); }
     }));
-    under.append(acts);
+    if (isOpen) under.append(acts);
   }
   row.append(el('div', {className: 'caps', textContent: b.title}), under);
   return row;
@@ -144,13 +143,19 @@ function booksPage() {
 
 /* ---- sections ---- */
 function sectionsPage() {
+  const toggle = (id) => e => {
+    if (e.target.closest('button,input')) return;
+    e.stopPropagation();
+    open = open && open.section === id ? null : {section: id};
+    render();
+  };
   const rows = kindle.sections.map((s, i) => {
     const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls,
       oninput: e => { s[prop] = e.target.value; touched(); }});
-    return el('div', {className: 'row'}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line'),
-      ...s.titles.map(t => el('div', {className: 'title'}, t + ' ',
-        button('take out', () => { s.titles = s.titles.filter(x => x !== t); changed(); }))),
-      button('delete section', () => { kindle.sections.splice(i, 1); changed(); }, 'quiet hover'));
+    return el('div', {className: 'row', onclick: toggle(String(i))}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line'),
+      ...s.titles.map(t => el('div', {className: 'title'}, el('span', {textContent: t, onclick: toggle(i + '/' + t)}),
+        open && open.section === i + '/' + t ? el('div', {}, button('take out', () => { open = null; s.titles = s.titles.filter(x => x !== t); changed(); })) : null)),
+      open && open.section === String(i) ? button('delete this section', () => { open = null; kindle.sections.splice(i, 1); changed(); }, 'quiet') : null);
   });
   return [...rows, rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
     button('new section', () => { kindle.sections.push({name: '', line: '', titles: []}); changed(); }, 'text')];

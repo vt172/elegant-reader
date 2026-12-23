@@ -24,4 +24,6 @@ The name is part of `VERSION`.
 
 | 0.16 | Plath | The Mac app redesigned as three quiet pages |
 
-Next: Q.
+| 0.17 | Queneau | Click, not hover, to show what a row can do |
+
+Next: R.
