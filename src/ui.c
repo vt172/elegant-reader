@@ -38,7 +38,6 @@ struct Ui {
     Layout lay;
     int lay_chapter, page;                 /* page within the chapter */
     VEC(int) chapter_pages;
-    int turns;
     time_t page_shown;
     double chapter_seconds;
     /* dictionary */
@@ -271,7 +270,8 @@ static Refresh turn(Ui *u, int dir) {
     }
     u->page = page;
     remember(u);
-    return ++u->turns % 8 ? R_PAGE : R_FULL;   /* a full flash now and then clears ghosting */
+    /* turning a page never flashes; a new chapter is the moment to clear any ghosting */
+    return u->lay_chapter != ch ? R_FULL : R_PAGE;
 }
 
 /* ---------------- reading screens ---------------- */

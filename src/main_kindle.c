@@ -85,7 +85,8 @@ static bool present(Ui *u, Canvas *c, Refresh r) {
     if (ui_dark(u)) for (int i = 0; i < c->w * c->h; i++) c->px[i] = 255 - c->px[i];
     fbcfg.no_refresh = false;
     fbcfg.is_flashing = r == R_FULL;
-    fbcfg.wfm_mode = r == R_FAST ? WFM_DU : r == R_FULL ? WFM_GC16 : WFM_AUTO;
+    /* left to choose (AUTO), the screen redraws visibly; REAGL is the quiet mode for text */
+    fbcfg.wfm_mode = r == R_FAST ? WFM_DU : r == R_FULL ? WFM_GC16 : WFM_REAGL;
     int rc = fbink_print_raw_data(fbfd, c->px, c->w, c->h, (size_t)c->w * c->h, 0, 0, &fbcfg);
     if (rc < 0) fprintf(stderr, "screen update failed: %d\n", rc);
     return rc >= 0;
