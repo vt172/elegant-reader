@@ -1,9 +1,9 @@
 {
- "version": "0.9 Ishiguro",
- "notes": "Releases have names.",
+ "version": "0.10 Joyce",
+ "notes": "Keep the Kindle in step with a folder (update the Mac app too).",
  "files": {
   "documents/elegant-reader.sh": "6241ed2a22565c32d298219d9df2bb3ebe69e5ca105e42ff39e0be43b025d8e2",
-  "extensions/elegant-reader/VERSION": "5783dbbd6364e7188cc35a6f9ec2f436ea362517c0c902705e995e50c8326e4e",
+  "extensions/elegant-reader/VERSION": "c681bde0ec572a32c7562d502ebe0149a654c8c78c9b122741f4a32496dc8b15",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",

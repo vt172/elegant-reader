@@ -22,3 +22,9 @@ beside what the book says now, and writes the ticked ones into the EPUB files. T
 original of every rewritten book is kept in `~/.elegant-reader/originals`. Sections and author
 lines follow the new names; the reader (0.8 or later) rereads the books listed in
 `elegant-reader/retitled.txt`, keeping your place.
+
+## A folder to keep in step
+
+Choose a folder on the Mac and press *Sync now*. Books the Kindle lacks, and books whose file in
+the folder changed, are listed to be added. A removal is listed only for a book that was in the
+folder and no longer is. Nothing changes until *Send to Kindle*; "keep" drops a removal for good.

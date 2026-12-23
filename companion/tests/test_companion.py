@@ -159,6 +159,49 @@ class Retitle(unittest.TestCase):
             self.app.retitle([{"path": "documents/old.epub", "title": "Emma", "author": "J. Austen"}])
 
 
+class Sync(unittest.TestCase):
+    setUp, device, put, get = Folder.setUp, Folder.device, Folder.put, Folder.get
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def source(self, name, title):
+        with open(os.path.join(self.shelf, name), "wb") as f:
+            f.write(epub(title, "A"))
+
+    def test_folder_stays_in_step(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.source("new.epub", "New")
+        self.source("notes.txt", "ignored")
+        self.app.set_folder(self.shelf)
+
+        plan = self.app.sync()                      # old.epub was never in the folder: left alone
+        self.assertEqual(([b["file"] for b in plan["add"]], plan["remove"]), (["new.epub"], []))
+        self.assertFalse(os.path.exists(f"{self.k}/documents/new.epub"))     # nothing moves until Send
+        self.app.send({"add": [b["token"] for b in plan["add"]], "remove": []})
+        self.assertEqual(self.app.sync()["add"], [])
+
+        self.put("documents/new.epub", epub("Cleaned", "A"))       # titles rewritten on the Kindle
+        self.assertEqual(self.app.sync()["add"], [])
+        self.source("new.epub", "Second edition")                  # the folder's copy changed
+        self.assertEqual(len(self.app.sync()["add"]), 1)
+
+        self.source("other.epub", "Other")
+        os.remove(os.path.join(self.shelf, "new.epub"))
+        plan = self.app.sync()
+        self.assertEqual(plan["remove"], ["documents/new.epub"])
+        self.assertTrue(os.path.exists(f"{self.k}/documents/new.epub"))     # only proposed
+        self.app.send({"add": [], "remove": []})                            # "keep"
+        self.assertEqual(self.app.sync()["remove"], [])
+
+    def test_an_empty_or_missing_folder_removes_nothing(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.app.set_folder(self.shelf)
+        with self.assertRaises(er_mtp.DeviceError):
+            self.app.sync()
+        os.rmdir(self.shelf)
+        with self.assertRaises(er_mtp.DeviceError):
+            self.app.sync()
+
+
 @unittest.skipUnless(os.environ.get("ER_LIBMTP"), "needs the stand-in libmtp")
 class Mtp(Folder):
     """The same, through the ctypes code."""

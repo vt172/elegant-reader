@@ -99,6 +99,8 @@ class Companion:
         self.lock = threading.Lock()
         self.tmp = tempfile.mkdtemp(prefix="elegant-")
         self.staged = {}
+        self.from_folder = {}          # token -> fingerprint of a book staged by a sync
+        self.gone = {}                 # Kindle path -> name, books a sync proposed to remove
         os.makedirs(HOME, mode=0o700, exist_ok=True)
 
     # ---- small stores on this computer ----
@@ -161,6 +163,7 @@ class Companion:
                 "sections": parse_sections(self._text(f"{DATA}/sections.txt")),
                 "authors": parse_authors(self._text(f"{DATA}/authors.txt")),
                 "size": int(size) if size.isdigit() else 22,
+                "folder": self._load("sync.json").get("folder", ""),
                 "installed": self._text(f"{APP}/VERSION").strip(),
                 "reader": bool(self.device.entry(f"{APP}/elegant-reader")),
                 "free": self.device.free(),
@@ -194,6 +197,15 @@ class Companion:
         for path in plan.get("remove", []):
             if path in have:               # only books we listed can be deleted
                 self.device.remove(path)
+        sync = self._load("sync.json")
+        if sync:
+            for token in plan.get("add", []):
+                if token in self.from_folder:
+                    sync["files"][self.staged[token][1]] = self.from_folder.pop(token)
+            for name in self.gone.values():      # removed, or kept by choice: either way, stop asking
+                sync["files"].pop(name, None)
+            self.gone = {}
+            self._save("sync.json", sync)
         self.device.makedirs(DATA)
         if "sections" in plan:
             self._put_text(f"{DATA}/sections.txt", format_sections(plan["sections"]))
@@ -205,6 +217,64 @@ class Companion:
             if size != 22 or self.device.entry(f"{DATA}/size.txt"):
                 self._put_text(f"{DATA}/size.txt", f"{size}\n")
         return self.state()
+
+    # ---- a folder kept in step ----
+    def set_folder(self, path):
+        path = os.path.abspath(os.path.expanduser(path.strip()))
+        if not os.path.isdir(path):
+            raise DeviceError(f"There is no folder at {path}.")
+        if path != self._load("sync.json").get("folder"):
+            self._save("sync.json", {"folder": path, "files": {}})
+        return {"folder": path}
+
+    def choose_folder(self):
+        """The Mac's own folder window; a browser page is not told where a folder is."""
+        try:
+            done = subprocess.run(["osascript", "-e", 'tell me to activate',
+                                   "-e", 'POSIX path of (choose folder with prompt "Keep the Kindle in step with:")'],
+                                  capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.SubprocessError):
+            raise DeviceError("The folder window could not be opened.")
+        if done.returncode:                      # cancelled
+            return {"folder": self._load("sync.json").get("folder", "")}
+        return self.set_folder(done.stdout.rstrip("\n"))
+
+    def sync(self):
+        """Stages what the Kindle is missing and proposes removals. Changes nothing on the Kindle."""
+        self._need_device()
+        sync = self._load("sync.json")
+        folder = sync.get("folder")
+        if not folder or not os.path.isdir(folder):
+            raise DeviceError(f"The folder {folder or ''} is not there. Is its drive connected?")
+        found = {}
+        for top, dirs, names in os.walk(folder):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for n in sorted(names):
+                if n.lower().endswith(".epub") and not n.startswith("."):
+                    found.setdefault(safe_name(n), os.path.join(top, n))
+        if not found:
+            raise DeviceError("There are no EPUB books in that folder, so nothing was changed.")
+        have = {safe_name(path): path for path, _ in self._books()}    # as sync names them
+        files, add, skipped = sync["files"], [], []
+        for name, source in found.items():
+            try:
+                data = _read(source)
+                print_ = hashlib.sha256(data).hexdigest()
+                # Compare with what was last sent, not with the Kindle: a cleaned-up title
+                # makes the Kindle's copy differ, and it must not be overwritten for that.
+                if name in have and files.get(name, print_) == print_:
+                    files[name] = print_
+                    continue
+                book = self.stage(name, data)
+                self.from_folder[book["token"]] = print_
+                add.append(book)
+            except (OSError, DeviceError) as e:
+                skipped.append(str(e))
+        self.gone = {have[n]: n for n in files if n not in found and n in have}
+        for name in [n for n in files if n not in found and n not in have]:
+            del files[name]
+        self._save("sync.json", sync)
+        return {"add": add, "remove": sorted(self.gone), "skipped": skipped}
 
     # ---- titles and authors ----
     def lookup(self, path):
@@ -409,6 +479,12 @@ def make_server(companion, key, port=0):
                         out = companion.stage(query["name"][0], body)
                     elif route == ("POST", "/api/send"):
                         out = companion.send(json.loads(body))
+                    elif route == ("POST", "/api/folder"):
+                        out = companion.set_folder(json.loads(body)["path"])
+                    elif route == ("POST", "/api/folder/choose"):
+                        out = companion.choose_folder()
+                    elif route == ("POST", "/api/sync"):
+                        out = companion.sync()
                     elif route == ("GET", "/api/lookup"):
                         out = companion.lookup(query["path"][0])
                     elif route == ("POST", "/api/retitle"):

@@ -41,6 +41,9 @@ input[type=file]{display:none}
     <ul id="books"></ul>
     <label class="drop" id="drop">Drop EPUB books or a folder here, or click to choose<input id="add" type="file" accept=".epub" multiple></label>
     <p><label class="button">Add a folder<input id="addFolder" type="file" webkitdirectory></label></p>
+    <h2>A folder to keep in step</h2>
+    <p id="folder" class="soft"></p>
+    <p><button id="chooseFolder">Choose folder</button> <button id="sync">Sync now</button></p>
     <p><button id="clean">Clean up titles</button></p>
     <div id="review" hidden>
       <p class="soft">Suggestions from Open Library. Tick the ones that are right; you can correct them first.</p>
@@ -97,7 +100,9 @@ const allBooks = () => [...kindle.books, ...staged];
 
 function render() {
   $('send').disabled = busy || !dirty || !kindle;
-  $('clean').disabled = $('apply').disabled = busy || !kindle;
+  $('clean').disabled = $('apply').disabled = $('chooseFolder').disabled = busy || !kindle;
+  $('sync').disabled = busy || !kindle || !kindle.folder;
+  $('folder').textContent = kindle && kindle.folder || 'None chosen yet.';
   if (!kindle) return;
   $('status').textContent = 'Kindle connected · ' + (kindle.free / 1e9).toFixed(1) + ' GB free';
   $('books').replaceChildren(...allBooks().map(b => {
@@ -149,6 +154,20 @@ $('clean').onclick = () => {
       + (missed ? ' ' + missed + ' not found.' : ''));
   });
 };
+$('chooseFolder').onclick = () => working('Choose a folder in the window that opened…', async () => {
+  kindle.folder = (await api('/api/folder/choose', {})).folder;
+  say(kindle.folder ? 'Press Sync now to compare it with the Kindle.' : '');
+});
+$('sync').onclick = () => working('Comparing the folder with the Kindle…', async () => {
+  const out = await api('/api/sync', {});
+  const names = new Set(out.add.map(b => b.file));
+  staged = staged.filter(b => !names.has(b.file)).concat(out.add);
+  for (const path of out.remove) removed.add(path);
+  const any = out.add.length + out.remove.length;
+  if (any) dirty = true;
+  say((any ? out.add.length + ' to add, ' + out.remove.length + ' to remove. Look over the list, then Send to Kindle.'
+    : 'The Kindle already matches the folder.') + (out.skipped.length ? ' ' + out.skipped.join(' ') : ''));
+});
 $('closeReview').onclick = () => { proposals = []; renderReview(); say(''); };
 $('apply').onclick = () => {
   const chosen = proposals.filter(p => p.use);
