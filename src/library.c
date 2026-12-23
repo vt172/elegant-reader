@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include "library.h"
 #include "epub.h"
 #include <dirent.h>
@@ -184,4 +185,57 @@ int lib_wpm(const Library *l) {
     if (l->seconds_read < 300) return 230;
     int w = (int)(l->words_read * 60 / l->seconds_read);
     return w < 80 ? 80 : w > 700 ? 700 : w;
+}
+
+/* the length of a volume word at s ("vol.", "book", "#"...), or 0 */
+static int volume_word(const char *s) {
+    static const char *const word[] = {"volume", "vol.", "vol", "book", "tome", "part", "no.", "#"};
+    for (size_t i = 0; i < sizeof word / sizeof *word; i++)
+        if (!strncasecmp(s, word[i], strlen(word[i]))) return (int)strlen(word[i]);
+    return 0;
+}
+
+const char *lib_shown(const char *title) {
+    static char held[64][256];          /* several titles are drawn together */
+    static int next;
+    for (const char *p = title; *p; p++) {
+        if (p > title && !strchr(" ([,:-", p[-1]) && *p != '#') continue;
+        int w = volume_word(p);
+        if (!w) continue;
+        const char *num = p + w;
+        while (*num == ' ') num++;
+        const char *end = num;
+        if (isdigit((unsigned char)*end)) while (isdigit((unsigned char)*end) && end - num < 3) end++;
+        else while (*end && strchr("ivxlIVXL", *end)) end++;
+        if (end == num || isalnum((unsigned char)*end)) continue;
+
+        const char *sub = NULL, *rest = end;
+        int len = 0;
+        bool closed = *rest == ')' || *rest == ']';
+        if (closed) rest++;
+        const char *q = rest;
+        while (*q == ' ') q++;
+        if (closed && !*q) {                        /* "Subtitle (Series, Book 2)" */
+            const char *open = p;
+            while (open > title && *open != '(' && *open != '[') open--;
+            if (*open != '(' && *open != '[') continue;
+            while (open > title && strchr(" ,:-", open[-1])) open--;
+            sub = title; len = (int)(open - title);
+        } else {                                    /* "Series, Book 2: Subtitle" */
+            int mark = *q == ':' ? 1 : (*q == ',' || *q == '.' || *q == '-') && q[1] == ' ' ? 1
+                     : (!strncmp(q, "\xE2\x80\x93", 3) || !strncmp(q, "\xE2\x80\x94", 3)) ? 3 : 0;
+            if (!mark) continue;
+            q += mark;
+            while (*q == ' ') q++;
+            sub = q; len = (int)strlen(q);
+        }
+        if (len <= 0) continue;
+        char *out = held[next = (next + 1) % 64], n[8];
+        int k = 0;
+        for (; num + k < end && k < 7; k++) n[k] = (char)toupper((unsigned char)num[k]);
+        n[k] = 0;
+        snprintf(out, sizeof held[0], "Vol. %s: %.*s", n, len, sub);
+        return out;
+    }
+    return title;
 }

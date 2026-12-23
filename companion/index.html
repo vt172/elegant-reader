@@ -85,6 +85,20 @@ const el = (tag, props = {}, ...children) => {
 const button = (text, onclick, className = '') => el('button', {textContent: text, onclick, className, type: 'button', disabled: busy});
 const link = (text, onclick) => button(text, onclick, 'link');
 const words = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] || String(n);
+/* A book in a series shows its number and own name. Same rule as lib_shown() in the reader. */
+function shown(title) {
+  const word = /(^|[ (\[,:-]|(?=#))(volume|vol\.|vol|book|tome|part|no\.|#) *(\d{1,3}|[ivxl]+)(?![a-z0-9])/gi;
+  for (let m; (m = word.exec(title));) {
+    const rest = title.slice(word.lastIndex);
+    let sub = '';
+    if (/^[)\]] *$/.test(rest)) {
+      const at = Math.max(title.lastIndexOf('(', m.index + m[1].length), title.lastIndexOf('[', m.index + m[1].length));
+      if (at >= 0) sub = title.slice(0, at).replace(/[ ,:-]+$/, '');
+    } else sub = (rest.match(/^[)\]]? *(?:: *|[,.-] +|[–—] *)(.+)$/) || [])[1] || '';
+    if (sub) return 'Vol. ' + m[3].toUpperCase() + ': ' + sub;
+  }
+  return title;
+}
 const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
 const say = text => { message = text; footer(); };
 const changed = () => { dirty = true; message = ''; render(); };
@@ -129,24 +143,18 @@ function bookRow(b) {
       s.titles.push(b.title); open = null; changed();
     })), button('a new section', () => { open = null; kindle.sections.push({name: '', line: '', titles: [b.title]}); tab = 'sections'; changed(); }, 'quiet'),
       button('cancel', show(null), 'quiet'));
-  } else if (isOpen && open.what === 'line') {
-    const lines = new Map(kindle.authors);
-    under.append(el('input', {className: 'line', value: lines.get(b.author) || '', placeholder: 'a line about ' + b.author,
-      oninput: e => { lines.set(b.author, e.target.value); kindle.authors = [...lines]; touched(); },
-      onkeydown: e => { if (e.key === 'Enter' || e.key === 'Escape') { open = null; render(); } },
-      onblur: () => { open = null; setTimeout(render, 150); }}));
   } else {
     if (!isOpen) under.append(el('span', {textContent: b.author + (b.token ? ' · new' : '')}));
     const acts = el('span', {className: 'acts'});
     if (gone) acts.append(button('keep', () => { open = null; removed.delete(b.path); dirty = !!(staged.length || removed.size); render(); }));
-    else acts.append(button('file under…', show('file')), '·', button('the author’s line', show('line')), '·', button('remove', () => {
+    else acts.append(button('file under…', show('file')), '·', button('remove', () => {
       open = null;
       if (b.token) { staged = staged.filter(s => s !== b); dirty = !!(staged.length || removed.size); render(); }
       else { removed.add(b.path); changed(); }
     }));
     if (isOpen) under.append(acts);
   }
-  row.append(el('div', {className: 'caps', textContent: b.title, title: b.title}), under,
+  row.append(el('div', {className: 'caps', textContent: shown(b.title)}), under,
     el('div', {className: 'where', textContent: (kindle.sections.find(s => s.titles.includes(b.title)) || {}).name || ''}));
   return row;
 }
@@ -212,7 +220,7 @@ function sectionsPage() {
     const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls,
       oninput: e => { s[prop] = e.target.value; touched(); }});
     return el('div', {className: 'row', onclick: toggle(String(i))}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line'),
-      ...s.titles.map(t => el('div', {className: 'title'}, el('span', {textContent: t, onclick: toggle(i + '/' + t)}),
+      ...s.titles.map(t => el('div', {className: 'title'}, el('span', {textContent: shown(t), onclick: toggle(i + '/' + t)}),
         open && open.section === i + '/' + t ? el('div', {}, button('take out', () => { open = null; s.titles = s.titles.filter(x => x !== t); changed(); })) : null)),
       open && open.section === String(i) ? button('delete this section', () => { open = null; kindle.sections.splice(i, 1); changed(); }, 'quiet') : null);
   });
@@ -267,8 +275,6 @@ function render() {
   const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
     : tab === 'books' ? booksPage() : tab === 'sections' ? sectionsPage() : kindlePage();
   $('page').replaceChildren(...page.filter(Boolean));
-  const field = open && open.what === 'line' && $('page').querySelector('.row.open input');
-  if (field) field.focus();
   footer();
 }
 

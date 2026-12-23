@@ -672,8 +672,8 @@ static void draw_home(Ui *u) {
     upper(a, sizeof a, b->author);
     T(u, 0, 44, 536, F_REGULAR, 19, 20, CENTER, .14f, fit(u, F_REGULAR, 19, .14f, a, 420));
     float size = 76;
-    while (size > 40 && tw(u, F_REGULAR, size, b->title, 0) > 440) size -= 4;
-    T(u, 0, 80, 536, F_REGULAR, size, 90, CENTER, 0, fit(u, F_REGULAR, size, 0, b->title, 440));
+    while (size > 40 && tw(u, F_REGULAR, size, lib_shown(b->title), 0) > 440) size -= 4;
+    T(u, 0, 80, 536, F_REGULAR, size, 90, CENTER, 0, fit(u, F_REGULAR, size, 0, lib_shown(b->title), 440));
     T(u, 0, 186, 536, F_REGULAR, 24, 30, CENTER, 0, "\xE2\x9D\xA6");
     if (b->opened && *b->quote) {
         char q[300], lines[3][200];
@@ -689,7 +689,7 @@ static void draw_home(Ui *u) {
     for (int i = 1; i < n && i < 4; i++) {
         float y = 440 + (i - 1) * 60;
         const char *st = home_status(v[i], now);
-        T(u, 60, y, 416, F_REGULAR, 30, 0, LEFT, 0, fit(u, F_REGULAR, 30, 0, v[i]->title, 290));
+        T(u, 60, y, 416, F_REGULAR, 30, 0, LEFT, 0, fit(u, F_REGULAR, 30, 0, lib_shown(v[i]->title), 290));
         T(u, 60, y + 7, 416, F_ITALIC, 22, 0, RIGHT, 0, st);
         btn(u, 60, y - 8, 416, 56, A_OPEN, book_index(u, v[i]));
     }
@@ -729,7 +729,7 @@ static void block(Ui *u, float y, float h, const char *name, const char *sign, L
     while (i < n && rows < 3) {
         float w = 0; int k = 0;
         while (i + k < n) {
-            float one = tw(u, F_REGULAR, 31, books[i + k]->title, 0) + (k ? 36 : 0);
+            float one = tw(u, F_REGULAR, 31, lib_shown(books[i + k]->title), 0) + (k ? 36 : 0);
             if (k && w + one > 440) break;
             w += one; k++;
         }
@@ -744,7 +744,7 @@ static void block(Ui *u, float y, float h, const char *name, const char *sign, L
         int c = count[r] > 16 ? 16 : count[r];
         const char *t[16];
         for (int k = 0; k < c; k++) {
-            t[k] = fit(u, F_REGULAR, 31, 0, books[start[r] + k]->title, 440);
+            t[k] = fit(u, F_REGULAR, 31, 0, lib_shown(books[start[r] + k]->title), 440);
             w[k] = tw(u, F_REGULAR, 31, t[k], 0);
             total += w[k] + (k ? 36 : 0);
         }
@@ -818,7 +818,7 @@ static void draw_all(Ui *u) {
         for (int i = u->view_page * 9, r = 0; i < n && r < 9; i++, r++) {
             float y = 174 + r * 54;
             char caps[256], rest[300];
-            upper(caps, sizeof caps, v[i]->title);
+            upper(caps, sizeof caps, lib_shown(v[i]->title));
             box(u, 48, y, 440, 1, INK);
             T(u, 30, y + 5, 476, F_MEDIUM, 21, 26, CENTER, .12f, fit(u, F_MEDIUM, 21, .12f, caps, 440));
             snprintf(rest, sizeof rest, "%s, ", fit(u, F_REGULAR, 19, 0, v[i]->author, 300));
@@ -896,7 +896,7 @@ static void draw_found(Ui *u) {
     int pages = clamp_page(&u->found_page, (hits + 4) / 5);
     for (int i = u->found_page * 5, r = 0; i < hits && r < 5; i++, r++) {
         float y = 198 + r * 84;
-        T(u, 56, y, 424, F_REGULAR, 30, 38, LEFT, 0, fit(u, F_REGULAR, 30, 0, v[i]->title, 424));
+        T(u, 56, y, 424, F_REGULAR, 30, 38, LEFT, 0, fit(u, F_REGULAR, 30, 0, lib_shown(v[i]->title), 424));
         T(u, 56, y + 40, 424, F_ITALIC, 22, 0, LEFT, 0, v[i]->author);
         btn(u, 56, y - 4, 424, 76, A_OPEN, book_index(u, v[i]));
     }
@@ -1015,7 +1015,7 @@ static void draw_sleep(Ui *u) {
         for (int i = 0; i < k; i++) T(u, 56, y + i * lh, 424, F_ITALIC, size, lh, CENTER, 0, lines[i]);
         box(u, 208, 500, 120, 1, INK);
         char s[320], caps[320];
-        snprintf(s, sizeof s, "%s \xC2\xB7 page %d", b->title, b->page);
+        snprintf(s, sizeof s, "%s \xC2\xB7 page %d", lib_shown(b->title), b->page);
         upper(caps, sizeof caps, s);
         T(u, 0, 522, 536, F_REGULAR, 19, 0, CENTER, .14f, fit(u, F_REGULAR, 19, .14f, caps, 460));
     } else T(u, 0, 320, 536, F_REGULAR, 40, 0, CENTER, 0, "\xE2\x9D\xA6");

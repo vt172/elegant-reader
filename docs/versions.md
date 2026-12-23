@@ -28,4 +28,6 @@ The name is part of `VERSION`.
 
 | 0.18 | Rilke | A wide list, a floating title and duplicate finding |
 
-Next: S.
+| 0.19 | Sappho | Series books show their volume and own name |
+
+Next: T.

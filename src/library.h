@@ -30,4 +30,7 @@ Stage lib_stage(const LBook *b, long now);
 const char *lib_status(const LBook *b, long now);   /* plain words */
 const char *lib_line(const Library *l, const LBook *b, long now);
 int lib_wpm(const Library *l);
+/* "The Lord of the Rings, Book 2: The Two Towers" is shown as "Vol. 2: The Two Towers".
+   Only for drawing: the full title is still what a book is known and sorted by. */
+const char *lib_shown(const char *title);
 const char *lib_author_line(const Library *l, const char *author);  /* custom line or NULL */

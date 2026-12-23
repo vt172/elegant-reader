@@ -196,6 +196,31 @@ static void test_changed(void) {
 /* Walk every screen, including an empty shelf, under the memory checker. */
 static int gb(void) { return 14; }
 static int gc(void) { return 0; }
+static void test_shown(void) {
+    OK(!strcmp(lib_shown("The Lord of the Rings, Book 2: The Two Towers"),
+           "Vol. 2: The Two Towers"));
+    OK(!strcmp(lib_shown("The Two Towers (The Lord of the Rings, Book 2)"),
+           "Vol. 2: The Two Towers"));
+    OK(!strcmp(lib_shown("In Search of Lost Time Vol. IV - Sodom and Gomorrah"),
+           "Vol. IV: Sodom and Gomorrah"));
+    OK(!strcmp(lib_shown("Discworld #8 \342\200\223 Guards! Guards!"),
+           "Vol. 8: Guards! Guards!"));
+    OK(!strcmp(lib_shown("Dune, Volume 1. The Desert"),
+           "Vol. 1: The Desert"));
+    OK(!strcmp(lib_shown("Henry IV, Part 1"),
+           "Henry IV, Part 1"));
+    OK(!strcmp(lib_shown("The Book of Job"),
+           "The Book of Job"));
+    OK(!strcmp(lib_shown("History, Vol. 2"),
+           "History, Vol. 2"));
+    OK(!strcmp(lib_shown("The Book I Never Wrote"),
+           "The Book I Never Wrote"));
+    OK(!strcmp(lib_shown("Catch-22"),
+           "Catch-22"));
+    OK(!strcmp(lib_shown("Guidebook 2: Rome"),
+           "Guidebook 2: Rome"));
+}
+
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
     Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
@@ -241,6 +266,7 @@ int main(int argc, char **argv) {
     snprintf(fonts, sizeof fonts, "%s/fonts", argv[1]);
     OK(!text_init(fonts));
     OK(!hyph_load("assets/hyph_en_US.dic"));
+    test_shown();
     test_epub();
     test_structure();
     test_hyphenation();

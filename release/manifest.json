@@ -1,9 +1,9 @@
 {
- "version": "0.18 Rilke",
- "notes": "A wide list and duplicate finding.",
+ "version": "0.19 Sappho",
+ "notes": "Series books show their volume and own name.",
  "files": {
   "documents/elegant-reader.sh": "6241ed2a22565c32d298219d9df2bb3ebe69e5ca105e42ff39e0be43b025d8e2",
-  "extensions/elegant-reader/VERSION": "477537f0e720dcf234147ecf4f3b3b46279f8b45ef298a261ef8df954783052f",
+  "extensions/elegant-reader/VERSION": "c4c6d5c2a278843ca148e276666c38b49ae713637274871ca9d115e932d3268f",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "8d2a0fd0a44de19ed09f49c53f00a407055c0ac920f7ad5e0a10221c98ed3ea1",
+  "extensions/elegant-reader/elegant-reader": "aa759b7166c89058ecca7df23463a5f50133eb9cb4805396842301a5a600999e",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
  },
@@ -26,6 +26,6 @@
   "er_meta.py": "04b57d7d1af89ab2a6588bd8079c06bf37a40eafb9c11d20ee0d2886e2b8a14b",
   "er_mtp.py": "d7b87149d02a69e1bff1682b46942a01ac1926cbc4efc354b1ce9b6a544b9c66",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "cb4bdbdb74a33fbb6867b33899c30b101f896fea301609a7aff4a0e6027b621a"
+  "index.html": "a731e1e1401754e074d4679318ba85832ed989fdfdfb27530ae23d9a22ed9019"
  }
 }
