@@ -163,7 +163,7 @@ static float fraction(Ui *u) { int t = total_pages(u); return t ? (float)global_
 
 static int plain(const char *s, int start, int len, char *out, int max) {
     int n = 0;
-    for (int i = start; i < start + len && n < max; i++) if ((unsigned char)s[i] > 2) out[n++] = s[i];
+    for (int i = start; i < start + len && n < max; i++) if ((unsigned char)s[i] > PARA_QUOTE) out[n++] = s[i];
     out[n] = 0;
     return n;
 }
@@ -247,6 +247,7 @@ static bool open_book(Ui *u, int index) {
             PUSH(u->chapter_pages, u->lay.pages.n);
         }
         LBook *b = current(u);
+        if (!b->opened) b->chapter = bk->start;
         int ch = b->chapter >= 0 && b->chapter < bk->chapters.n ? b->chapter : 0;
         load_layout(u, ch);
         u->page = b->para >= bk->chapters.d[ch].paras.n && b->opened ? u->lay.pages.n - 1
@@ -321,7 +322,8 @@ static void draw_page(Ui *u, bool folio) {
         }
     }
     draw_runs(u, pg.first, pg.count, page_top(u));
-    if (u->page == u->lay.pages.n - 1) {                /* chapter end */
+    bool brief = ch->paras.n <= 2 && u->lay.pages.n <= 2;   /* an epigraph or part opener */
+    if (u->page == u->lay.pages.n - 1 && !brief) {      /* chapter end */
         float used = pg.count * u->style.line_h / u->s;
         float y = pg.count ? page_top(u) + used + 30 : 320;
         T(u, 0, y, 536, F_REGULAR, 40, 0, CENTER, 0, "\xE2\x9D\xA6");
@@ -373,8 +375,22 @@ static void draw_menu(Ui *u) {
     T(u, 0, 682, 536, F_ITALIC, 22, 0, CENTER, 0, s);
     btn(u, 0, 90, 536, 560, A_MENU_HIDE, 0);
 }
+/* Where a contents title must break to fit two lines; 0 if it fits on one. */
+static int title_break(Ui *u, const char *name, float max) {
+    if (tw(u, F_REGULAR, 24, name, 0) <= max) return 0;
+    char tmp[256];
+    int best = 0;
+    for (int i = 1; name[i] && i < 250; i++)
+        if (name[i] == ' ') {
+            memcpy(tmp, name, i); tmp[i] = 0;
+            if (tw(u, F_REGULAR, 24, tmp, 0) > max) break;
+            best = i;
+        }
+    return best;
+}
+#define PER_CONTENTS 8
 static void draw_contents(Ui *u) {
-    int per = 10, pages = (u->book->chapters.n + per - 1) / per;
+    int per = PER_CONTENTS, pages = (u->book->chapters.n + per - 1) / per;
     if (u->contents_page >= pages) u->contents_page = pages - 1;
     if (u->contents_page < 0) u->contents_page = 0;
     edges(u, fraction(u));
@@ -382,9 +398,9 @@ static void draw_contents(Ui *u) {
     btn(u, 0, 30, 536, 70, A_BACK, 0);
     int start = 0;
     for (int i = 0; i < u->contents_page * per; i++) start += u->chapter_pages.d[i];
+    float y = 112;
     for (int i = u->contents_page * per, row = 0; i < u->book->chapters.n && row < per; i++, row++) {
-        float y = 116 + row * 54;
-        char num[16], pg[16], label[64]; const char *name;
+        char num[16], pg[16], label[64], first[256]; const char *name;
         split_title(u->book->chapters.d[i].title, num, sizeof num, &name);
         if (!*name) {                     /* "Chapter I" with nothing after it */
             if (num[0]) snprintf(label, sizeof label, "Chapter %s", num);
@@ -394,6 +410,13 @@ static void draw_contents(Ui *u) {
         bool here = i == u->lay_chapter;
         Face f = here ? F_ITALIC : F_REGULAR;
         T(u, 60, y + 4, 34, f, 18, 24, LEFT, 0, num);
+        float top = y;
+        int cut = title_break(u, name, 310);
+        if (cut) {
+            snprintf(first, sizeof first, "%.*s", cut, name);
+            T(u, 104, y, 320, f, 24, 28, LEFT, 0, first);
+            y += 28; name += cut + 1;
+        }
         const char *n = fit(u, f, 24, 0, name, 300);
         float w = T(u, 104, y, 300, f, 24, 32, LEFT, 0, n);
         if (here) { w += 8; w += T(u, 104 + w, y, 30, F_REGULAR, 20, 32, LEFT, 0, "\xE2\x9D\xA6"); }
@@ -401,7 +424,9 @@ static void draw_contents(Ui *u) {
         float pw = tw(u, f, 18, pg, 0);
         dotted(u, 104 + w + 10, 476 - pw - 10, y + 23);
         T(u, 60, y + 4, 416, f, 18, 24, RIGHT, 0, pg);
-        btn(u, 60, y - 6, 416, 52, A_CHAPTER, i);
+        y += 32;
+        btn(u, 60, top - 6, 416, y - top + 12, A_CHAPTER, i);
+        y += cut ? 8 : 20;
         start += u->chapter_pages.d[i];
     }
     T(u, 0, 668, 536, F_REGULAR, 28, 32, CENTER, 0, "search");
@@ -893,14 +918,14 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_OPEN: return open_book(u, arg) ? R_FULL : R_NONE;
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
-    case A_CONTENTS: u->contents_page = u->lay_chapter / 10; return go(u, S_CONTENTS);
+    case A_CONTENTS: u->contents_page = u->lay_chapter / PER_CONTENTS; return go(u, S_CONTENTS);
     case A_DEVICE: return go(u, S_DEVICE);
     case A_CHAPTER:
         load_layout(u, arg); u->page = 0; u->chapter_seconds = 0; u->page_shown = time(NULL);
         u->screen = S_READ; remember(u); return R_FULL;
     case A_BACK: u->page_shown = time(NULL); return go(u, S_READ);
     case A_MORE:
-        if (u->screen == S_CONTENTS) u->contents_page = (u->contents_page + 1) % ((u->book->chapters.n + 9) / 10);
+        if (u->screen == S_CONTENTS) u->contents_page = (u->contents_page + 1) % ((u->book->chapters.n + PER_CONTENTS - 1) / PER_CONTENTS);
         else if (u->screen == S_DICT) u->dict_page = (u->dict_page + 1) % u->dict_pages;
         else if (u->screen == S_FOUND) u->found_page++;
         else u->view_page++;

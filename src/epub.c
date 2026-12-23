@@ -151,7 +151,11 @@ static void read_nav(TocList *toc, const char *name, const char *xml) {
 }
 
 /* ---- XHTML to paragraphs ---- */
-typedef struct { Book *b; Str para, heading; Chapter ch; int italic, in_heading, skip; } Build;
+typedef struct {
+    Book *b; Str para, heading, sub; Chapter ch; int italic, in_heading, skip;
+    char kind;                   /* 0, PARA_HEAD or PARA_QUOTE for the paragraph being read */
+    bool at_start;               /* the next chapter pushed is where the book's text begins */
+} Build;
 
 static bool is_block(const char *n) {
     static const char *b[] = {"p", "div", "li", "blockquote", "br", "tr", "section", "h1", "h2", "h3", "h4", "h5", "h6", "body"};
@@ -162,7 +166,13 @@ static void end_para(Build *s) {
     char *p = trimmed(&s->para);
     bool visible = false;
     for (char *q = p; *q; q++) if ((unsigned char)*q > 2 && *q != ' ') visible = true;
-    if (visible) PUSH(s->ch.paras, xstrdup(p));
+    if (visible) {
+        Str k = {0};
+        if (s->kind) str_add(&k, &s->kind, 1);
+        str_add(&k, p, strlen(p));
+        PUSH(s->ch.paras, k.d);
+    }
+    s->kind = 0;
     s->para.n = 0; if (s->para.d) s->para.d[0] = 0;
     if (s->italic) str_add(&s->para, "\x01", 1);
 }
@@ -170,10 +180,29 @@ static void end_chapter(Build *s) {
     end_para(s);
     if (s->ch.paras.n) {
         if (!s->ch.title) s->ch.title = xstrdup(trimmed(&s->heading));
+        if (s->at_start) { s->b->start = s->b->chapters.n; s->at_start = false; }
         PUSH(s->b->chapters, s->ch);
     } else { free(s->ch.title); free(s->ch.paras.d); }
     memset(&s->ch, 0, sizeof s->ch);
     s->heading.n = 0; if (s->heading.d) s->heading.d[0] = 0;
+}
+/* Publishers often set subheadings and epigraphs as paragraphs with a telling class. */
+static char kind_of(const char *class) {
+    if (!class) return 0;
+    if (strstr(class, "Epigraph") || strstr(class, "epigraph")) return PARA_QUOTE;
+    if (strstr(class, "Sidebar-") || strstr(class, "Space-Break-Orn")) return PARA_QUOTE;
+    if ((strstr(class, "Head") && !strstr(class, "Run-In")) || strstr(class, "subhead")) return PARA_HEAD;
+    return 0;
+}
+/* A heading after the chapter has begun is a subheading, and belongs in the text. */
+static void end_sub(Build *s) {
+    char *t = trimmed(&s->sub);
+    if (*t) {
+        Str k = {0}; char h = PARA_HEAD;
+        str_add(&k, &h, 1); str_add(&k, t, strlen(t));
+        PUSH(s->ch.paras, k.d);
+    }
+    s->sub.n = 0; if (s->sub.d) s->sub.d[0] = 0;
 }
 static void read_xhtml(Build *s, const char *file, const char *xml, const TocList *toc) {
     const char *body = strstr(xml, "<body");
@@ -187,7 +216,7 @@ static void read_xhtml(Build *s, const char *file, const char *xml, const TocLis
     for (;;) {
         raw.n = 0;
         int more = xml_next(&x, &raw);
-        if (!s->skip && raw.n) decode(s->in_heading ? &s->heading : &s->para, raw.d, raw.n);
+        if (!s->skip && raw.n) decode(s->in_heading == 1 ? &s->heading : s->in_heading == 2 ? &s->sub : &s->para, raw.d, raw.n);
         if (!more) break;
         const char *n = x.name;
         if (!strcmp(n, "script") || !strcmp(n, "style") || !strcmp(n, "table")) {
@@ -205,14 +234,27 @@ static void read_xhtml(Build *s, const char *file, const char *xml, const TocLis
         if (n[0] == 'h' && n[1] >= '1' && n[1] <= '6' && !n[2]) {
             /* headings are drawn by us as the chapter opening, so keep them out of the text */
             end_para(s);
-            if (!x.close) { if (s->heading.n) str_add(&s->heading, " ", 1); }
-            s->in_heading = !x.close && !x.selfclose;
+            if (x.close || x.selfclose) {
+                if (s->in_heading == 2) end_sub(s);
+                s->in_heading = 0;
+            } else {
+                s->in_heading = s->ch.paras.n ? 2 : 1;
+                if (s->in_heading == 1 && s->heading.n) str_add(&s->heading, " ", 1);
+            }
         } else if (!strcmp(n, "i") || !strcmp(n, "em") || !strcmp(n, "cite")) {
             if (x.selfclose) continue;
             if (!x.close) { if (!s->italic++) str_add(&s->para, "\x01", 1); }
             else if (s->italic && !--s->italic) str_add(&s->para, "\x02", 1);
         } else if (is_block(n)) {
-            if (s->in_heading) str_add(&s->heading, " ", 1); else end_para(s);
+            if (s->in_heading) str_add(s->in_heading == 1 ? &s->heading : &s->sub, " ", 1);
+            else {
+                end_para(s);
+                if (!x.close && !x.selfclose && strcmp(n, "br")) {
+                    char *class = attr(&x, "class");
+                    s->kind = kind_of(class);
+                    free(class);
+                }
+            }
         }
     }
     free(raw.d);
@@ -232,7 +274,7 @@ Book *epub_open(const char *path, bool metadata_only) {
     if (opfname) opf = zip_read(z, opfname, NULL);
     if (!opf) goto out;
     b = xcalloc(sizeof *b);
-    Xml x = {.p = opf}; Str text = {0}; char **want = NULL;
+    Xml x = {.p = opf}; Str text = {0}; char **want = NULL; char *start = NULL;
     while (xml_next(&x, want ? &text : NULL)) {
         if (want && x.close) {
             Str d = {0}; str_add(&d, "", 0); decode(&d, text.d ? text.d : "", text.n);
@@ -242,6 +284,11 @@ Book *epub_open(const char *path, bool metadata_only) {
         if (x.close) continue;
         if (!strcmp(x.name, "title") && !b->title) want = &b->title;
         else if (!strcmp(x.name, "creator") && !b->author) want = &b->author;
+        else if (!strcmp(x.name, "reference")) {          /* the guide says where the text starts */
+            char *type = attr(&x, "type"), *href = attr(&x, "href");
+            if (type && href && !strcmp(type, "text") && !start) start = resolve(opfname, href);
+            free(type); free(href);
+        }
         else if (!strcmp(x.name, "item")) {
             Item it = {attr(&x, "id"), attr(&x, "href"), attr(&x, "media-type"), attr(&x, "properties")};
             PUSH(items, it);
@@ -278,12 +325,20 @@ Book *epub_open(const char *path, bool metadata_only) {
             char *name = resolve(opfname, items.d[i].href), *data = zip_read(z, name, NULL);
             /* without a contents list, each file is a chapter */
             if (!toc.n) end_chapter(&s);
+            if (start && !strcmp(start, name)) { end_chapter(&s); s.at_start = true; }
             if (data) read_xhtml(&s, name, data, &toc);
             free(data); free(name);
             break;
         }
     end_chapter(&s);
-    free(s.para.d); free(s.heading.d);
+    free(s.para.d); free(s.heading.d); free(s.sub.d);
+    /* no guide: look for the usual first chapter */
+    for (int i = 0; !b->start && i < b->chapters.n; i++) {
+        const char *t = b->chapters.d[i].title;
+        if (!strncasecmp(t, "introduction", 12) || !strncasecmp(t, "prologue", 8) || !strncasecmp(t, "chapter 1", 9)
+            || !strncmp(t, "1. ", 3)) b->start = i;
+    }
+    free(start);
 out:
     for (int i = 0; i < items.n; i++) { free(items.d[i].id); free(items.d[i].href); free(items.d[i].type); free(items.d[i].props); }
     for (int i = 0; i < spine.n; i++) free(spine.d[i]);

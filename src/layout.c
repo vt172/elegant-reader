@@ -24,7 +24,7 @@ static void tokenize(const Style *st, const char *p, int para, int from, Toks *t
     int i = 0, start = -1;
     for (;;) {
         unsigned char c = p[i];
-        bool stop = !c || c == ' ' || c == 1 || c == 2;
+        bool stop = !c || c == ' ' || c <= PARA_QUOTE;
         if (stop && start >= 0) {
             if (start >= from) {
                 Tok k = {para, start, i - start, italic, space, measure(st, p + start, i - start, italic)};
@@ -36,6 +36,7 @@ static void tokenize(const Style *st, const char *p, int para, int from, Toks *t
         if (c == ' ') space = true;
         else if (c == 1) italic = true;
         else if (c == 2) italic = false;
+        else if (c <= PARA_QUOTE) {}
         else {
             if (start < 0) start = i;
             uint32_t cp; int n = utf8_next(p + i, &cp);
@@ -72,7 +73,7 @@ static int split(const Style *st, const char *p, const Tok *k, float room, float
 }
 
 static void emit(const Style *st, const char *p, Layout *l, Tok *row, int n, int avail, int x0,
-                 bool last, bool hyphen, bool indented) {
+                 bool last, bool hyphen, bool indented, bool centred) {
     Line line = {l->runs.n, n, indented};
     float used = 0; int gaps = 0;
     for (int i = 0; i < n; i++) {
@@ -80,7 +81,7 @@ static void emit(const Style *st, const char *p, Layout *l, Tok *row, int n, int
         if (i && row[i].space) { gaps++; used += measure(st, " ", 1, false); }
     }
     float extra = (!last && gaps) ? (avail - used) / gaps : 0;
-    float x = x0;
+    float x = x0 + (centred ? (avail - used) / 2 : 0);
     (void)p;
     for (int i = 0; i < n; i++) {
         if (i && row[i].space) x += measure(st, " ", 1, false) + extra;
@@ -94,6 +95,12 @@ static void emit(const Style *st, const char *p, Layout *l, Tok *row, int n, int
 
 static void break_para(const Chapter *ch, int para, const Style *st, Layout *l) {
     const char *p = ch->paras.d[para];
+    bool head = *p == PARA_HEAD, quote = *p == PARA_QUOTE;
+    bool after_head = para > 0 && ch->paras.d[para - 1][0] == PARA_HEAD;
+    if (head && l->lines.n) {                        /* room above a subheading */
+        Line gap = {l->runs.n, 0, false};
+        PUSH(l->lines, gap);
+    }
     bool dropping = para == 0 && l->drop[0];
     int from = 0;
     if (dropping) {                                  /* skip the letters drawn as the capital */
@@ -108,6 +115,11 @@ static void break_para(const Chapter *ch, int para, const Style *st, Layout *l) 
     }
     Toks t = {0};
     tokenize(st, p, para, 0, &t);
+    if (head || quote)                                /* both are set in italics */
+        for (int k = 0; k < t.n; k++) {
+            t.d[k].italic = true;
+            t.d[k].w = measure(st, p + t.d[k].start, t.d[k].len, true);
+        }
     if (dropping) {                                   /* trim the dropped letters off the first words */
         int w = 0;
         for (int i = 0; i < t.n; i++) {
@@ -126,9 +138,9 @@ static void break_para(const Chapter *ch, int para, const Style *st, Layout *l) 
     VEC(Tok) row = {0};
     while (i < t.n) {
         bool beside = dropping && lineno < 3;
-        bool indented = para > 0 && lineno == 0;
-        int x0 = beside ? l->drop_w : indented ? st->indent : 0;
-        int avail = st->width - x0;
+        bool indented = para > 0 && lineno == 0 && !head && !quote && !after_head;
+        int x0 = beside ? l->drop_w : indented || quote ? st->indent : 0;
+        int avail = st->width - x0 - (quote ? st->indent : 0);
         float used = 0; bool hyphen = false;
         row.n = 0;
         while (i < t.n) {
@@ -137,16 +149,16 @@ static void break_para(const Chapter *ch, int para, const Style *st, Layout *l) 
             /* spaces may shrink by up to a fifth to take one more word */
             if (used + gap + k.w <= avail + 0.0f) { PUSH(row, k); used += gap + k.w; i++; continue; }
             float w;
-            int head = split(st, p, &k, avail - used - gap, &w);
-            if (head) {
-                Tok h = k; h.len = head; h.w = w;
+            int cut = head ? 0 : split(st, p, &k, avail - used - gap, &w);
+            if (cut) {
+                Tok h = k; h.len = cut; h.w = w;
                 PUSH(row, h); hyphen = true;
-                t.d[i].start += head; t.d[i].len -= head; t.d[i].space = false;
+                t.d[i].start += cut; t.d[i].len -= cut; t.d[i].space = false;
                 t.d[i].w = measure(st, p + t.d[i].start, t.d[i].len, k.italic);
             } else if (!row.n) { PUSH(row, k); i++; }  /* a word wider than the line */
             break;
         }
-        emit(st, p, l, row.d, row.n, avail, x0, i >= t.n, hyphen, indented);
+        emit(st, p, l, row.d, row.n, avail, x0, head || i >= t.n, hyphen, indented, head);
         lineno++;
     }
     free(row.d); free(t.d);
@@ -156,6 +168,7 @@ static void pick_drop(const Chapter *ch, const Style *st, Layout *l) {
     l->drop[0] = 0; l->drop_w = 0;
     if (!ch->paras.n || strlen(ch->paras.d[0]) < 120) return;   /* too short to wrap three lines */
     const char *p = ch->paras.d[0];
+    if (*p == PARA_HEAD || *p == PARA_QUOTE) return;
     while (*p && (unsigned char)*p <= ' ') p++;
     uint32_t cp; int n = utf8_next(p, &cp);
     if (cp == 0x201C || cp == 0x2018 || cp == '"' || cp == '\'') p += n, n = utf8_next(p, &cp);

@@ -30,8 +30,18 @@ def book(path, title, author, chapters, nav=True, one_file=False):
         z.writestr("OEBPS/" + n, f'<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>{body}</body></html>')
     z.close()
 
+def structure(path):
+    """Front matter, then a chapter with an epigraph and subheadings, as publishers mark them."""
+    z = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>')
+    z.writestr("content.opf", '<package><metadata><dc:title>Laws</dc:title><dc:creator>A</dc:creator></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine><guide><reference type="text" href="b.xhtml"/></guide></package>')
+    z.writestr("a.xhtml", "<html><body><p>Also by the author</p></body></html>")
+    z.writestr("b.xhtml", f'<html><body><h1>Introduction</h1><p class="x03-Chapter-Epigraph">{T2}</p><p class="x04-Body-Text">{T1}</p><h3>Confirmation <i>Bias</i></h3><p class="x05-Head-A-Key">Keys to Human Nature</p><p>{T3}</p></body></html>')
+    z.close()
+
 def main(out):
     os.makedirs(out, exist_ok=True)
+    structure(f"{out}/../structure.epub")
     body = [T1, T2, T3] * 4 + [T4]
     chapters = [(f"CHAPTER {n}. {name}", body) for n, name in
                 [(41, "Moby Dick"), (42, "The Whiteness of the Whale"), (43, "Hark!"), (44, "The Chart")]]

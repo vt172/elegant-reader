@@ -45,7 +45,7 @@ static void check_layout(const Chapter *ch, const Style *st) {
     layout_chapter(ch, st, &l);
     Str want = {0}, got = {0};
     for (int i = 0; i < ch->paras.n; i++)
-        for (const char *p = ch->paras.d[i]; *p; p++) if ((unsigned char)*p > 2 && *p != ' ') str_add(&want, p, 1);
+        for (const char *p = ch->paras.d[i]; *p; p++) if ((unsigned char)*p > PARA_QUOTE && *p != ' ') str_add(&want, p, 1);
     str_add(&got, l.drop, strlen(l.drop));
     for (int i = 0; i < l.runs.n; i++) {
         Run r = l.runs.d[i];
@@ -62,6 +62,19 @@ static void check_layout(const Chapter *ch, const Style *st) {
     OK(lines == l.lines.n);
     free(want.d); free(got.d);
     layout_free(&l);
+}
+static void test_structure(void) {
+    Book *b = epub_open(book("../structure.epub"), false);
+    OK(b && b->chapters.n == 2);
+    OK(b->start == 1);                                        /* past the front matter */
+    Chapter *c = &b->chapters.d[1];
+    OK(c->paras.n == 5);
+    OK(c->paras.d[0][0] == PARA_QUOTE);                       /* epigraph */
+    OK(c->paras.d[2][0] == PARA_HEAD && !strcmp(c->paras.d[2] + 1, "Confirmation Bias"));
+    OK(c->paras.d[3][0] == PARA_HEAD && !strcmp(c->paras.d[3] + 1, "Keys to Human Nature"));
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    check_layout(c, &st);
+    epub_free(b);
 }
 static void test_layout(void) {
     Book *b = epub_open(book("moby.epub"), false);
@@ -175,6 +188,7 @@ int main(int argc, char **argv) {
     OK(!text_init(fonts));
     OK(!hyph_load("assets/hyph_en_US.dic"));
     test_epub();
+    test_structure();
     test_hyphenation();
     test_layout();
     test_library();
