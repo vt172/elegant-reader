@@ -68,8 +68,9 @@ int LIBMTP_Send_File_From_File(LIBMTP_mtpdevice_t *d, char const *const from, LI
     struct stat s;
     snprintf(p, sizeof p, "%s/%s", path_of(m->parent_id), m->filename);
     if (stat(from, &s) || (uint64_t)s.st_size != m->filesize || m->storage_id != storage.id
-        || m->filetype != LIBMTP_FILETYPE_UNKNOWN) return -1;
-    return copy(from, p);
+        || m->filetype != LIBMTP_FILETYPE_UNKNOWN || copy(from, p)) return -1;
+    m->item_id = id_of(p);                                /* the device assigns it; libmtp reports it back */
+    return 0;
 }
 int LIBMTP_Delete_Object(LIBMTP_mtpdevice_t *d, uint32_t id) { (void)d; return remove(paths[id]); }
 uint32_t LIBMTP_Create_Folder(LIBMTP_mtpdevice_t *d, char *name, uint32_t parent, uint32_t st) {

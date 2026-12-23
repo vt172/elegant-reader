@@ -15,5 +15,6 @@ The name is part of `VERSION`.
 | 0.8 | Homer | Cleaned-up titles are read again |
 | 0.9 | Ishiguro | Releases have names; add a folder of books |
 | 0.10 | Joyce | Keep the Kindle in step with a folder |
+| 0.11 | Kafka | Syncing large folders is much faster |
 
-Next: K.
+Next: L.

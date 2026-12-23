@@ -87,7 +87,11 @@ const say = text => { $('message').textContent = text; };
 async function working(text, job) {
   if (busy) return;
   busy = true; say(text); render();
+  const watch = setInterval(async () => {       // long jobs say how far they are
+    try { const p = (await api('/api/progress')).progress; if (busy && p) say(p); } catch (e) {}
+  }, 700);
   try { await job(); } catch (e) { say(e.message); }
+  clearInterval(watch);
   busy = false; render();
 }
 const el = (tag, props = {}, ...children) => {
@@ -212,8 +216,11 @@ async function load() {
 /* EPUBs only, whatever else a folder holds; one unreadable book does not stop the rest. */
 async function addFiles(files) {
   if (!kindle) return;
-  const books = files.filter(f => /\.epub$/i.test(f.name) && !f.name.startsWith('.'));
-  if (!books.length) return say('There are no EPUB books there.');
+  const epubs = files.filter(f => /\.epub$/i.test(f.name) && !f.name.startsWith('.'));
+  if (!epubs.length) return say('There are no EPUB books there.');
+  const have = new Set(kindle.books.map(b => b.path.split('/').pop() + ':' + b.size));
+  const books = epubs.filter(f => !have.has(f.name + ':' + f.size));    // no need to send those again
+  if (!books.length) return say('The Kindle already has all of those.');
   await working('Reading your books…', async () => {
     const skipped = [];
     for (const [i, f] of books.entries()) {

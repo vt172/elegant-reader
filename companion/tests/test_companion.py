@@ -192,6 +192,28 @@ class Sync(unittest.TestCase):
         self.app.send({"add": [], "remove": []})                            # "keep"
         self.assertEqual(self.app.sync()["remove"], [])
 
+    def test_a_big_folder_does_not_list_the_kindle_once_per_book(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        for i in range(60):
+            self.source(f"b{i}.epub", f"Book {i}")
+        self.app.set_folder(self.shelf)
+        listings, real = [], self.app.device._children
+        self.app.device._children = lambda parent: listings.append(parent) or real(parent)
+        plan = self.app.sync()
+        self.app.send({"add": [b["token"] for b in plan["add"]], "remove": []})
+        self.assertLess(len(listings), 12)
+        opened, self.app._stage_file = [], lambda *a: opened.append(a)
+        self.assertEqual((self.app.sync()["add"], opened), ([], []))
+
+    def test_books_synced_by_the_previous_version_are_not_sent_again(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.source("old.epub", "Old")
+        self.app._save("sync.json", {"folder": self.shelf, "files": {"old.epub": "a-whole-file-hash"}})
+        self.assertEqual(self.app.sync()["add"], [])
+        os.remove(os.path.join(self.shelf, "old.epub"))
+        self.source("kept.epub", "Kept")
+        self.assertEqual(self.app.sync()["remove"], ["documents/old.epub"])
+
     def test_an_empty_or_missing_folder_removes_nothing(self):
         self.shelf = tempfile.mkdtemp(dir=TMP)
         self.app.set_folder(self.shelf)

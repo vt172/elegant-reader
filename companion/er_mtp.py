@@ -1,4 +1,5 @@
 """The Kindle's storage, reached by path. MtpDevice uses libmtp; FolderDevice is a plain folder (tests)."""
+import contextlib
 import ctypes as C
 import os
 import shutil
@@ -58,23 +59,67 @@ def _library():
 
 class Base:
     """Paths are '/'-separated from the top of the Kindle's storage."""
+    _seen = None
+
+    @contextlib.contextmanager
+    def batch(self):
+        """Within a batch each folder is asked for once. Listing is the slow part of the cable:
+        without this, sending n books into one folder lists it n times."""
+        if self._seen is not None:
+            yield
+            return
+        self._seen = {}
+        try:
+            yield
+        finally:
+            self._seen = None
+
+    def children(self, parent):
+        if self._seen is None:
+            return self._children(parent)
+        key = parent["id"] if parent else None
+        if key not in self._seen:
+            self._seen[key] = {e["name"].lower(): e for e in self._children(parent)}
+        return list(self._seen[key].values())
+
+    def _child(self, parent, name):
+        if self._seen is None:
+            return next((e for e in self._children(parent) if e["name"].lower() == name.lower()), None)
+        key = parent["id"] if parent else None
+        if key not in self._seen:
+            self.children(parent)
+        return self._seen[key].get(name.lower())
+
+    def _note(self, parent, entry):
+        if self._seen is not None:
+            key = parent["id"] if parent else None
+            if key in self._seen:
+                self._seen[key][entry["name"].lower()] = entry
+
+    def _forget(self, parent, entry):
+        self._delete(entry)
+        if self._seen is not None:
+            self._seen.get(parent["id"] if parent else None, {}).pop(entry["name"].lower(), None)
+
+    def _find(self, path):
+        """(the folder holding path, the entry at path); the entry is None if it is not there."""
+        parts = [p for p in path.split("/") if p]
+        parent = found = None
+        for i, part in enumerate(parts):
+            found = self._child(parent, part)
+            if not found or i == len(parts) - 1:
+                break
+            parent = found
+        return parent, found
 
     def entry(self, path):
-        parts = [p for p in path.split("/") if p]
-        found = None
-        parent = None
-        for part in parts:
-            found = next((e for e in self._children(parent) if e["name"].lower() == part.lower()), None)
-            if not found:
-                return None
-            parent = found
-        return found
+        return self._find(path)[1]
 
     def listdir(self, path):
         if not path.strip("/"):
-            return self._children(None)
+            return self.children(None)
         e = self.entry(path)
-        return self._children(e) if e and e["dir"] else []
+        return self.children(e) if e and e["dir"] else []
 
     def read(self, path, local):
         e = self.entry(path)
@@ -86,22 +131,26 @@ class Base:
     def write(self, local, path):
         """Put a local file at path, replacing what is there."""
         folder, _, name = path.strip("/").rpartition("/")
+        os.stat(local)                       # never delete for a file that is no longer there
         parent = self.makedirs(folder)
-        old = self.entry(path)
+        old = self._child(parent, name)
         if old:
-            self._delete(old)
-        self._put(local, parent, name)
+            self._forget(parent, old)
+        self._note(parent, self._put(local, parent, name))
 
     def remove(self, path):
-        e = self.entry(path)
+        parent, e = self._find(path)
         if e:
-            self._delete(e)
+            self._forget(parent, e)
 
     def makedirs(self, path):
         parent = None
         for part in [p for p in path.split("/") if p]:
-            found = next((e for e in self._children(parent) if e["dir"] and e["name"].lower() == part.lower()), None)
-            parent = found or self._mkdir(parent, part)
+            found = self._child(parent, part)
+            if not found or not found["dir"]:
+                found = self._mkdir(parent, part)
+                self._note(parent, found)
+            parent = found
         return parent
 
 
@@ -183,6 +232,7 @@ class MtpDevice(Base):
                      filename=libc.strdup(name.encode()), filesize=os.path.getsize(local), filetype=UNKNOWN)
         self._check(self.L.LIBMTP_Send_File_From_File(self.dev, local.encode(), C.byref(meta), None, None) == 0,
                     f"accept {name}")
+        return {"id": meta.item_id, "name": name, "dir": False, "size": meta.filesize}
 
     def _delete(self, e):
         self._check(self.L.LIBMTP_Delete_Object(self.dev, e["id"]) == 0, f"delete {e['name']}")
@@ -215,7 +265,9 @@ class FolderDevice(Base):
         shutil.copyfile(e["id"], local)
 
     def _put(self, local, parent, name):
-        shutil.copyfile(local, os.path.join(parent["id"] if parent else self.top, name))
+        path = os.path.join(parent["id"] if parent else self.top, name)
+        shutil.copyfile(local, path)
+        return {"id": path, "name": name, "dir": False, "size": os.path.getsize(path)}
 
     def _delete(self, e):
         os.remove(e["id"])

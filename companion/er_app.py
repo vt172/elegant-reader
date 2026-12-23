@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Elegant Reader companion: books, sections and updates, over the cable."""
+import contextlib
 import hashlib
 import io
 import json
@@ -87,6 +88,14 @@ def parse_authors(text):
     return [[name, words] for name, _, words in pairs]
 
 
+def fingerprint(path):
+    """What is in an EPUB, from the zip's table of contents alone: a few kilobytes are read
+    however big the book is, and a mere change of date does not count."""
+    with zipfile.ZipFile(path) as z:
+        inside = sorted((i.filename, i.CRC, i.file_size) for i in z.infolist())
+    return hashlib.sha256(repr(inside).encode()).hexdigest()
+
+
 def safe_name(name):
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", os.path.basename(name)).strip().lstrip(".")
     stem, ext = os.path.splitext(name)
@@ -99,6 +108,8 @@ class Companion:
         self.lock = threading.Lock()
         self.tmp = tempfile.mkdtemp(prefix="elegant-")
         self.staged = {}
+        self.meta = {}                 # token -> (title, author) of a staged book
+        self.progress = ""             # what a long job is doing, for the page to show
         self.from_folder = {}          # token -> fingerprint of a book staged by a sync
         self.gone = {}                 # Kindle path -> name, books a sync proposed to remove
         os.makedirs(HOME, mode=0o700, exist_ok=True)
@@ -115,6 +126,9 @@ class Companion:
         path = os.path.join(HOME, name)
         with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump(value, f)
+
+    def _batch(self):
+        return getattr(self.device, "batch", contextlib.nullcontext)()
 
     def _need_device(self):
         if not self.device.connect():
@@ -149,6 +163,10 @@ class Companion:
 
     def state(self):
         self._need_device()
+        with self._batch():
+            return self._state()
+
+    def _state(self):
         cache, books = self._load("books.json"), []
         for path, e in self._books():
             key = f"{path}:{e['size']}"
@@ -178,6 +196,9 @@ class Companion:
         local = os.path.join(self.tmp, token)
         with open(local, "wb") as f:
             f.write(data)
+        return self._stage_file(local, name, token)
+
+    def _stage_file(self, local, name, token):
         if not zipfile.is_zipfile(local):
             raise DeviceError(f"{name} is not a readable EPUB.")
         with zipfile.ZipFile(local) as z:
@@ -186,14 +207,33 @@ class Companion:
                 raise DeviceError(f"{name} is copy-protected, so the reader cannot open it.")
         title, author = book_meta(local, name)
         self.staged[token] = (local, name)
+        self.meta[token] = (title, author)
         return {"token": token, "title": title, "author": author, "file": name}
 
     def send(self, plan):
         self._need_device()
+        with self._batch():
+            try:
+                return self._send(plan)
+            finally:
+                self.progress = ""
+
+    def _send(self, plan):
         have = {path for path, _ in self._books()}
-        for token in plan.get("add", []):
-            local, name = self.staged[token]
-            self.device.write(local, f"documents/{name}")
+        cache, adds = self._load("books.json"), plan.get("add", [])
+        try:
+            for i, token in enumerate(adds):
+                local, name = self.staged[token]
+                self.progress = f"Sending {i + 1} of {len(adds)}: {self.meta[token][0]}"
+                try:
+                    size = os.path.getsize(local)
+                except OSError:
+                    raise DeviceError(f"{name} is no longer where it was. Sync again.")
+                self.device.write(local, f"documents/{name}")
+                # we know its title already: no need to fetch it back off the Kindle to learn it
+                cache[f"documents/{name}:{size}"] = list(self.meta[token])
+        finally:
+            self._save("books.json", cache)
         for path in plan.get("remove", []):
             if path in have:               # only books we listed can be deleted
                 self.device.remove(path)
@@ -254,22 +294,37 @@ class Companion:
                     found.setdefault(safe_name(n), os.path.join(top, n))
         if not found:
             raise DeviceError("There are no EPUB books in that folder, so nothing was changed.")
-        have = {safe_name(path): path for path, _ in self._books()}    # as sync names them
-        files, add, skipped = sync["files"], [], []
-        for name, source in found.items():
+        with self._batch():
+            have = {safe_name(path): path for path, _ in self._books()}    # as sync names them
+        files, seen, add, skipped = sync["files"], sync.get("seen", {}), [], []
+        now_seen = {}
+        if "seen" not in sync:                  # 0.10 recorded another kind of fingerprint: trust the names
+            files = sync["files"] = dict.fromkeys(files)
+        for i, (name, source) in enumerate(found.items()):
+            self.progress = f"Comparing {i + 1} of {len(found)}"
             try:
-                data = _read(source)
-                print_ = hashlib.sha256(data).hexdigest()
+                info = os.stat(source)
+                last = seen.get(source)
+                if last and last[:2] == [info.st_size, info.st_mtime_ns]:
+                    print_ = last[2]                 # untouched since last time: don't even open it
+                else:
+                    print_ = fingerprint(source)
+                now_seen[source] = [info.st_size, info.st_mtime_ns, print_]
                 # Compare with what was last sent, not with the Kindle: a cleaned-up title
                 # makes the Kindle's copy differ, and it must not be overwritten for that.
-                if name in have and files.get(name, print_) == print_:
+                if name in have and files.get(name) in (None, print_):
                     files[name] = print_
                     continue
-                book = self.stage(name, data)
-                self.from_folder[book["token"]] = print_
+                token = secrets.token_hex(8)
+                book = self._stage_file(source, name, token)     # read where it is, not copied
+                self.from_folder[token] = print_
                 add.append(book)
-            except (OSError, DeviceError) as e:
+            except (OSError, zipfile.BadZipFile) as e:
+                skipped.append(f"{name} is not a readable EPUB." if isinstance(e, zipfile.BadZipFile) else str(e))
+            except DeviceError as e:
                 skipped.append(str(e))
+        sync["seen"] = now_seen
+        self.progress = ""
         self.gone = {have[n]: n for n in files if n not in found and n in have}
         for name in [n for n in files if n not in found and n not in have]:
             del files[name]
@@ -468,6 +523,8 @@ def make_server(companion, key, port=0):
                     return self.reply(200, f.read(), "text/html; charset=utf-8")
             if not secrets.compare_digest(self.headers.get("X-Key", ""), key):
                 return self.reply(403, {"error": "forbidden"})
+            if method == "GET" and url.path == "/api/progress":     # answered while a job runs
+                return self.reply(200, {"progress": companion.progress})
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             query = urllib.parse.parse_qs(url.query)
             try:
