@@ -97,9 +97,11 @@ static bool present(Ui *u, Canvas *c, Refresh r) {
     ui_draw(u, c);
     if (ui_dark(u)) for (int i = 0; i < c->w * c->h; i++) c->px[i] = 255 - c->px[i];
     fbcfg.no_refresh = false;
-    fbcfg.is_flashing = r == R_FULL;
-    /* left to choose (AUTO), the screen redraws visibly; REAGL is the quiet mode for text */
-    fbcfg.wfm_mode = r == R_FAST ? WFM_DU : r == R_FULL ? WFM_GC16 : WFM_REAGL;
+    /* This chip wants its quiet text refresh (REAGL) sent as a "full" update, as KOReader does: it does not
+       flash. Sent as partial it flashed on every page. Typing uses the same one, because the quicker
+       black-and-white mode left the typed letters unseen. A real flash is GC16, once per new chapter. */
+    fbcfg.is_flashing = true;
+    fbcfg.wfm_mode = r == R_FULL ? WFM_GC16 : WFM_REAGL;
     int rc = fbink_print_raw_data(fbfd, c->px, c->w, c->h, (size_t)c->w * c->h, 0, 0, &fbcfg);
     if (rc < 0) fprintf(stderr, "screen update failed: %d\n", rc);
     return rc >= 0;
