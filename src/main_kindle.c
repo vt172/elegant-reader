@@ -80,7 +80,7 @@ static long ms_now(void) {
 /* ---- screen ---- */
 static int fbfd;
 static FBInkConfig fbcfg;
-static void present(Ui *u, Canvas *c, Refresh r) {
+static bool present(Ui *u, Canvas *c, Refresh r) {
     ui_draw(u, c);
     if (ui_dark(u)) for (int i = 0; i < c->w * c->h; i++) c->px[i] = 255 - c->px[i];
     fbcfg.no_refresh = false;
@@ -88,6 +88,7 @@ static void present(Ui *u, Canvas *c, Refresh r) {
     fbcfg.wfm_mode = r == R_FAST ? WFM_DU : r == R_FULL ? WFM_GC16 : WFM_AUTO;
     int rc = fbink_print_raw_data(fbfd, c->px, c->w, c->h, (size_t)c->w * c->h, 0, 0, &fbcfg);
     if (rc < 0) fprintf(stderr, "screen update failed: %d\n", rc);
+    return rc >= 0;
 }
 
 int main(int argc, char **argv) {
@@ -109,7 +110,8 @@ int main(int argc, char **argv) {
     Canvas c = {cfg.w, cfg.h, xrealloc(NULL, (size_t)cfg.w * cfg.h)};
     Ui *u = ui_new(&cfg);
     if (!u) return 1;
-    present(u, &c, R_FULL);
+    /* leave at once if nothing can be drawn, rather than sit on a blank screen */
+    if (!present(u, &c, R_FULL)) return 1;
 
     Touch touch = open_touch();
     if (touch.fd < 0) { fprintf(stderr, "no touch screen found\n"); return 1; }

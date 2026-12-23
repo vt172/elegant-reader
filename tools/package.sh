@@ -6,6 +6,10 @@ GCIDE_DIR=${GCIDE_DIR:-/usr/share/dictd}
 OUT=dist/extensions/elegant-reader
 rm -rf dist && mkdir -p "$OUT/assets"
 cp kindle/extensions/elegant-reader/* "$OUT/"
+# a screen library built without image support draws nothing: never ship that
+if grep -aq "Image support is disabled" build/elegant-reader; then
+    echo "FBInk was built without IMAGE=1" >&2; exit 1
+fi
 cp build/elegant-reader "$OUT/"
 mkdir -p dist/documents && cp kindle/documents/elegant-reader.sh dist/documents/
 cp -r assets/fonts assets/hyph_en_US.dic assets/stock-lines.txt "$OUT/assets/"

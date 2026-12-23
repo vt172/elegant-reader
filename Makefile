@@ -43,7 +43,7 @@ build/test-books:
 
 $(FBINK)/Release/static/libfbink.a:
 	touch $(FBINK)/libi2c.built
-	$(MAKE) -C $(FBINK) staticlib KINDLE=true MINIMAL=true DRAW=1 CROSS_TC=$(ARM) CC=$(ARM)-gcc AR=$(ARM)-gcc-ar RANLIB=$(ARM)-gcc-ranlib
+	$(MAKE) -C $(FBINK) staticlib KINDLE=true MINIMAL=true DRAW=1 IMAGE=1 CROSS_TC=$(ARM) CC=$(ARM)-gcc AR=$(ARM)-gcc-ar RANLIB=$(ARM)-gcc-ranlib
 
 package: build/elegant-reader
 	sh tools/package.sh
