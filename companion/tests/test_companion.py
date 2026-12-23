@@ -74,7 +74,7 @@ class Folder(unittest.TestCase):
         def release(page, digest=None):
             served = {"app/index.html": page}
             manifest = {"version": "9", "files": {}, "app": {"index.html": digest or hashlib.sha256(page).hexdigest()}}
-            self.app._fetch = lambda p: json.dumps(manifest).encode() if p == "manifest.json" else served[p]
+            self.app._fetch = lambda p, *_: json.dumps(manifest).encode() if p == "manifest.json" else served[p]
             return manifest
         before = open(os.path.join(home, "index.html"), "rb").read()
         self.assertFalse(self.app.app_is_behind(release(before)))
@@ -105,7 +105,7 @@ class Folder(unittest.TestCase):
     def test_update_from_release(self):
         files = {"extensions/elegant-reader/elegant-reader": b"v3"}
         manifest = {"version": "0.3", "files": {p: hashlib.sha256(d).hexdigest() for p, d in files.items()}}
-        self.app._fetch = lambda p: json.dumps(manifest).encode() if p == "manifest.json" else files[p]
+        self.app._fetch = lambda p, *_: json.dumps(manifest).encode() if p == "manifest.json" else files[p]
         self.assertEqual(self.app.update()["changed"], 1)
         files["extensions/elegant-reader/elegant-reader"] = b"damaged"
         with self.assertRaises(er_mtp.DeviceError):
@@ -327,6 +327,14 @@ class Away(unittest.TestCase):
         self.assertEqual(self.app.shelf()["books"], seen["books"])
         with self.assertRaises(er_app.DeviceError):
             self.app.state()
+
+
+class Release(unittest.TestCase):
+    def test_the_newest_commit_is_read_from_gits_list(self):
+        sha = "b36a34aaa06a6c1855cddd1b162239eeec845bc7"
+        refs = f"001e# service=git-upload-pack\n00000159{sha} HEAD\x00caps\n003d{sha} refs/heads/main\n0000"
+        self.assertEqual(er_app.newest_commit(refs.encode()), sha)
+        self.assertIsNone(er_app.newest_commit(b"nothing here"))
 
 
 class Series(unittest.TestCase):

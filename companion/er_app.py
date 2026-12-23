@@ -31,7 +31,9 @@ APP = "extensions/elegant-reader"
 DATA = "elegant-reader"
 REPO = "vt172/elegant-reader"
 # The plain file host, not api.github.com: that one allows 60 requests an hour, and one update takes 14.
-API = os.environ.get("ER_API") or f"https://raw.githubusercontent.com/{REPO}/main/release"
+API = os.environ.get("ER_API")            # tests stand in their own release
+REFS = f"https://github.com/{REPO}.git/info/refs?service=git-upload-pack"
+
 
 
 def book_meta(path, filename):
@@ -118,6 +120,12 @@ def is_protected(path):
         return False
     return any(e.get("Algorithm") not in FONT_SCRAMBLING
                for e in listed.iter() if e.tag.endswith("EncryptionMethod"))
+
+
+def newest_commit(refs):
+    """The commit main points at, from git's own list of branches."""
+    found = re.search(rb"([0-9a-f]{40}) refs/heads/main\n", refs)
+    return found[1].decode() if found else None
 
 
 def safe_name(name):
@@ -512,8 +520,19 @@ class Companion:
     def set_token(self, token):
         self._save("github.json", {"token": token.strip()})
 
-    def _fetch(self, path):
-        url = f"{API}/{urllib.parse.quote(path)}"
+    def _release(self):
+        """Where the newest release is, named by its commit. The file host keeps copies of "main"
+        for minutes, so asking it by that name can mix an old release with a new one."""
+        if API:
+            return API
+        newest = "main"
+        with contextlib.suppress(OSError):
+            with urllib.request.urlopen(REFS, timeout=30) as r:
+                newest = newest_commit(r.read()) or newest
+        return f"https://raw.githubusercontent.com/{REPO}/{newest}/release"
+
+    def _fetch(self, path, release):
+        url = f"{release}/{urllib.parse.quote(path)}"
         headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "elegant-reader-companion"}
         token = None
         while True:                      # a public repository needs no token; a private one gets a second go
@@ -533,15 +552,16 @@ class Companion:
             except urllib.error.URLError as e:
                 raise DeviceError(f"Could not reach GitHub: {e.reason}")
 
-    def latest(self):
-        return json.loads(self._fetch("manifest.json"))
+    def latest(self, release=None):
+        return json.loads(self._fetch("manifest.json", release or self._release()))
 
     def update(self):
         self._need_device()
-        manifest = self.latest()
+        release = self._release()                  # one release for the list and every file in it
+        manifest = self.latest(release)
         files = {}
         for path, digest in manifest["files"].items():
-            data = self._fetch(path)
+            data = self._fetch(path, release)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise DeviceError("A downloaded file was damaged. Nothing was changed; try again.")
             files[path] = data
@@ -566,7 +586,8 @@ class Companion:
     def update_app(self):
         """Replaces the app's own files with the repository's. All are fetched, checked and
         tried first, so a bad download leaves the app as it was."""
-        wanted = self.latest().get("app", {})
+        release = self._release()
+        wanted = self.latest(release).get("app", {})
         if not wanted or set(wanted) - set(APP_FILES):
             raise DeviceError("That release has no app update this version understands.")
         fresh = tempfile.mkdtemp(dir=self.tmp)
@@ -574,7 +595,7 @@ class Companion:
             with contextlib.suppress(OSError):
                 shutil.copyfile(os.path.join(self.home_of_app, name), os.path.join(fresh, name))
         for name, digest in wanted.items():
-            data = self._fetch(f"app/{name}")
+            data = self._fetch(f"app/{name}", release)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise DeviceError("A downloaded file was damaged. Nothing was changed; try again.")
             with open(os.path.join(fresh, name), "wb") as f:
