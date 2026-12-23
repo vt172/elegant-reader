@@ -86,16 +86,25 @@ const button = (text, onclick, className = '') => el('button', {textContent: tex
 const link = (text, onclick) => button(text, onclick, 'link');
 const words = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] || String(n);
 /* A book in a series shows its number and own name. Same rule as lib_shown() in the reader. */
+function initials(series) {
+  const words = series.split(/[ ,:.(\[-]+/).filter(w => w && !/^(a|an|the)$/i.test(w));
+  const strong = words.filter(w => !/^(of|in|on|to|and)$/i.test(w));
+  const use = strong.length >= 3 ? strong : words;
+  let out = '';
+  for (let i = 0; i < use.length && out.length < 3; i++)      // too few words: the last one gives the rest
+    out += use[i].slice(0, i === use.length - 1 ? 3 - out.length : 1);
+  return out.toUpperCase();
+}
 function shown(title) {
   const word = /(^|[ (\[,:-]|(?=#))(volume|vol\.|vol|book|tome|part|no\.|#) *(\d{1,3}|[ivxl]+)(?![a-z0-9])/gi;
   for (let m; (m = word.exec(title));) {
-    const rest = title.slice(word.lastIndex);
-    let sub = '';
+    const rest = title.slice(word.lastIndex), mark = m.index + m[1].length;
+    let sub = '', series = title.slice(0, mark);
     if (/^[)\]] *$/.test(rest)) {
-      const at = Math.max(title.lastIndexOf('(', m.index + m[1].length), title.lastIndexOf('[', m.index + m[1].length));
-      if (at >= 0) sub = title.slice(0, at).replace(/[ ,:-]+$/, '');
+      const at = Math.max(title.lastIndexOf('(', mark), title.lastIndexOf('[', mark));
+      if (at >= 0) { sub = title.slice(0, at).replace(/[ ,:-]+$/, ''); series = title.slice(at + 1, mark); }
     } else sub = (rest.match(/^[)\]]? *(?:: *|[,.-] +|[–—] *)(.+)$/) || [])[1] || '';
-    if (sub) return sub + ', Vol. ' + m[3].toUpperCase();
+    if (sub) return (initials(series) || 'Vol.') + ' ' + m[3].toUpperCase() + ': ' + sub;
   }
   return title;
 }

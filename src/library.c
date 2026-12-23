@@ -195,6 +195,39 @@ static int volume_word(const char *s) {
     return 0;
 }
 
+/* three letters for a series: "The Lord of the Rings" is LOR, "A Song of Ice and Fire" SIF, "Dune" DUN */
+static void initials(const char *s, int len, char out[16]) {
+    const char *word[24];
+    int size[24], n = 0, strong = 0;
+    for (const char *p = s, *stop = s + len; p < stop && n < 24;) {
+        while (p < stop && strchr(" ,:-.([", *p)) p++;
+        const char *a = p;
+        while (p < stop && !strchr(" ,:-.([", *p)) p++;
+        int l = (int)(p - a);
+        if (!l || (l == 1 && (*a == 'A' || *a == 'a')) || (l == 3 && !strncasecmp(a, "the", 3))
+            || (l == 2 && !strncasecmp(a, "an", 2))) continue;
+        word[n] = a; size[n++] = l;
+    }
+    static const char *const little[] = {"of", "in", "on", "to", "and"};
+    bool weak[24] = {0};
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < 5; k++)
+            if (size[i] == (int)strlen(little[k]) && !strncasecmp(word[i], little[k], size[i])) weak[i] = true;
+        strong += !weak[i];
+    }
+    int used = 0, letters = 0;
+    for (int i = 0; i < n && letters < 3; i++) {
+        if (strong >= 3 && weak[i]) continue;
+        /* too few words: the rest of the letters come from the last one */
+        int take = i == n - 1 ? 3 - letters : 1;
+        for (const char *p = word[i]; take && p < word[i] + size[i] && used < 12; take--, letters++) {
+            out[used++] = (char)toupper((unsigned char)*p++);
+            while (p < word[i] + size[i] && ((unsigned char)*p & 0xC0) == 0x80) out[used++] = *p++;
+        }
+    }
+    out[used] = 0;
+}
+
 const char *lib_shown(const char *title) {
     static char held[64][256];          /* several titles are drawn together */
     static int next;
@@ -209,8 +242,8 @@ const char *lib_shown(const char *title) {
         else while (*end && strchr("ivxlIVXL", *end)) end++;
         if (end == num || isalnum((unsigned char)*end)) continue;
 
-        const char *sub = NULL, *rest = end;
-        int len = 0;
+        const char *sub = NULL, *rest = end, *series = title;
+        int len = 0, series_len = (int)(p - title);
         bool closed = *rest == ')' || *rest == ']';
         if (closed) rest++;
         const char *q = rest;
@@ -219,6 +252,7 @@ const char *lib_shown(const char *title) {
             const char *open = p;
             while (open > title && *open != '(' && *open != '[') open--;
             if (*open != '(' && *open != '[') continue;
+            series = open + 1; series_len = (int)(p - series);
             while (open > title && strchr(" ,:-", open[-1])) open--;
             sub = title; len = (int)(open - title);
         } else {                                    /* "Series, Book 2: Subtitle" */
@@ -234,7 +268,9 @@ const char *lib_shown(const char *title) {
         int k = 0;
         for (; num + k < end && k < 7; k++) n[k] = (char)toupper((unsigned char)num[k]);
         n[k] = 0;
-        snprintf(out, sizeof held[0], "%.*s, Vol. %s", len, sub, n);
+        char three[16];
+        initials(series, series_len, three);
+        snprintf(out, sizeof held[0], "%s %s: %.*s", *three ? three : "Vol.", n, len, sub);
         return out;
     }
     return title;
