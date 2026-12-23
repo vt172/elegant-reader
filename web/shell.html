@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Elegant Reader simulator</title>
+<meta name="claude:search" content="A simulator of Elegant Reader, a small e-ink EPUB reader. Add your own EPUB books and turn pages, look up words and browse the library. It looks like an e-reader on a desk.">
 <style>
   body{margin:0;background:#d9d7d2;font:16px/1.4 Georgia,serif;color:#222;display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start;padding:20px}
   #kindle{background:#222;border-radius:26px;padding:26px 24px 44px}
@@ -85,8 +86,10 @@ document.getElementById('add').onchange = async e => {
   Module._sim_start(); ready = true; asleep = false; paint(3); save();
   status.textContent = 'Added ' + n + (n === 1 ? ' book.' : ' books.') + ' Look under “All books”.';
 };
-document.getElementById('reset').onclick = () => {
-  if (!confirm('Remove the books you added and your reading positions from this simulator?')) return;
+document.getElementById('reset').onclick = e => {
+  const b = e.currentTarget;              // hosted pages refuse confirm(), so ask with a second click
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to erase books and places';
+    setTimeout(() => { delete b.dataset.sure; b.textContent = 'Start over'; }, 4000); return; }
   for (const dir of ['/books', '/data']) for (const f of FS.readdir(dir)) if (f !== '.' && f !== '..') FS.unlink(dir + '/' + f);
   FS.syncfs(false, () => location.reload());
 };
