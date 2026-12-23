@@ -4,6 +4,7 @@ import json
 import os
 import posixpath
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -60,11 +61,14 @@ def title_case(title):
 def fetch(params):
     url = SEARCH + "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(url, headers={"User-Agent": "elegant-reader"})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as r:
-            return json.load(r)
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        raise LookupFailed(f"Could not reach Open Library ({getattr(e, 'reason', e)}).")
+    for attempt in (1, 2, 3):          # it sometimes drops a connection; ask again
+        try:
+            with urllib.request.urlopen(request, timeout=30) as r:
+                return json.load(r)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            if attempt == 3:
+                raise LookupFailed(f"Could not reach Open Library ({getattr(e, 'reason', e)}).")
+            time.sleep(attempt)
 
 
 def lookup(title, author, get=fetch):
