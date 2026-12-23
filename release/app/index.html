@@ -8,17 +8,32 @@
 @font-face{font-family:ER;src:url(/fonts/Regular.ttf)}
 @font-face{font-family:ER;font-style:italic;src:url(/fonts/Italic.ttf)}
 @font-face{font-family:ER;font-weight:500;src:url(/fonts/Medium.ttf)}
-:root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63}
-@media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d}}
+:root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63;--rule:#d9d4c8}
+@media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d;--rule:#38352e}}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--paper);color:var(--ink);font:22px/1.35 ER,Garamond,Georgia,serif;text-align:center;padding:0 24px 130px}
-header h1{font-weight:400;font-size:44px;padding-top:40px}
-nav{display:flex;justify-content:center;gap:44px;margin:14px 0 38px}
+header{position:sticky;top:0;z-index:1;background:var(--paper);margin:0 -24px;padding:18px 24px 0}
+header h1{font-weight:400;font-size:36px}
+nav{display:flex;justify-content:center;gap:44px;margin:6px 0 0;padding-bottom:14px}
+main{padding-top:8px}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 nav button{border-bottom:2px solid transparent}
 nav button.on{border-color:var(--ink)}
-main,footer>div{width:500px;max-width:100%;margin:0 auto}
+main,footer>div{width:1080px;max-width:100%;margin:0 auto}
+.narrow{width:500px;max-width:100%;margin:0 auto}
+/* the list: one line a book, across the window */
+.row.book{display:grid;grid-template-columns:minmax(0,1fr) 250px 160px;gap:0 24px;align-items:baseline;text-align:left;padding:7px 4px;border-color:var(--rule)}
+.row.book:first-child{border-top-color:var(--ink)}
+.book .caps{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book .under{font-size:18px;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book .where{font-style:italic;font-size:17px;color:var(--soft);text-align:right}
+.book.open .under{grid-column:2/4;white-space:normal;text-align:right;overflow:visible}
+.book.open .where{display:none}
+.sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 40px;align-items:start}
+.sections .row,.sections .row:last-of-type{border-bottom:0}
+.notice{font-style:italic;color:var(--soft);font-size:19px;padding:0 0 10px}
+.group{margin-bottom:22px}
 .row{border-top:1px solid var(--ink);padding:16px 0 18px}
 .row:last-of-type{border-bottom:1px solid var(--ink)}
 .caps{font-weight:500;font-size:20px;letter-spacing:.12em;text-transform:uppercase;overflow-wrap:anywhere}
@@ -54,7 +69,7 @@ input[type=file]{display:none}
 <script>
 const key = location.hash.slice(1), $ = id => document.getElementById(id);
 let kindle = null, staged = [], removed = new Set(), dirty = false, busy = false;
-let tab = 'books', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
+let doubles = [], reviewing = false, separate = new Set(), tab = 'books', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
 
 async function api(path, body, raw) {
   const r = await fetch(path, {method: body === undefined ? 'GET' : 'POST', headers: {'X-Key': key},
@@ -102,7 +117,7 @@ function footer() {
 /* ---- books ---- */
 function bookRow(b) {
   const gone = removed.has(b.path), isOpen = open && open.book === (b.path || b.token);
-  const row = el('div', {className: 'row' + (gone ? ' gone' : '') + (isOpen ? ' open' : ''), tabIndex: 0});
+  const row = el('div', {className: 'row book' + (gone ? ' gone' : '') + (isOpen ? ' open' : ''), tabIndex: 0});
   const under = el('div', {className: 'under'});
   const show = what => () => { open = what && {book: b.path || b.token, what}; render(); };
   const toggle = e => { if (!e.target.closest('button,input')) show(isOpen ? null : 'menu')(); };
@@ -131,14 +146,58 @@ function bookRow(b) {
     }));
     if (isOpen) under.append(acts);
   }
-  row.append(el('div', {className: 'caps', textContent: b.title}), under);
+  row.append(el('div', {className: 'caps', textContent: b.title, title: b.title}), under,
+    el('div', {className: 'where', textContent: (kindle.sections.find(s => s.titles.includes(b.title)) || {}).name || ''}));
   return row;
 }
 function booksPage() {
   const books = allBooks();
   const add = button(books.length ? 'add a book' : 'choose one', () => $('add').click(), 'text');
   if (!books.length) return [el('div', {className: 'empty', textContent: 'Drop a book or a folder anywhere.'}), add];
-  return [...books.map(bookRow), add];
+  if (reviewing && doubles.length) return doublesPage();
+  const notice = doubles.length ? el('div', {className: 'notice'},
+    count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once. ',
+    link('have a look', () => { reviewing = true; render(); })) : null;
+  return [notice, el('div', {}, ...books.map(bookRow)), add];
+}
+
+/* ---- the same book twice: the server guesses, you decide, nothing goes until you send ---- */
+const idOf = b => b.path || b.token;
+async function findDoubles() {
+  const books = allBooks().filter(b => !removed.has(b.path)).map(b => ({id: idOf(b), title: b.title, author: b.author, size: b.size || 0}));
+  const out = await api('/api/duplicates', {books});
+  doubles = out.groups.map(g => ({keep: g[0].id, ids: g.map(b => b.id)})).filter(g => !separate.has([...g.ids].sort().join()));
+  if (!doubles.length) reviewing = false;
+  render();
+}
+function doublesPage() {
+  const byId = new Map(allBooks().map(b => [idOf(b), b]));
+  const drop = group => {
+    for (const id of group.ids) {
+      if (id === group.keep) continue;
+      const b = byId.get(id);
+      if (b.token) staged = staged.filter(s => s !== b); else removed.add(b.path);
+      const kept = byId.get(group.keep).title;              // the copy that stays takes its place in a section
+      if (b.title !== kept) for (const sec of kindle.sections)
+        sec.titles = [...new Set(sec.titles.map(t => t === b.title ? kept : t))];
+    }
+  };
+  const settle = groups => { groups.forEach(drop); doubles = doubles.filter(g => !groups.includes(g)); reviewing = !!doubles.length;
+    dirty = !!(staged.length || removed.size); message = ''; render(); };
+  return [el('div', {className: 'notice', textContent: 'Click the copy to keep. The others are removed when you send.'}),
+    ...doubles.map(group => el('div', {className: 'group'},
+      ...group.ids.map(id => {
+        const b = byId.get(id), kept = id === group.keep;
+        return el('div', {className: 'row book' + (kept ? '' : ' gone'), tabIndex: 0, onclick: () => { group.keep = id; render(); },
+          onkeydown: e => { if (e.key === 'Enter') { group.keep = id; render(); } }},
+          el('div', {className: 'caps', textContent: b.title, title: b.title}),
+          el('div', {className: 'under', textContent: b.author}),
+          el('div', {className: 'where', textContent: (b.size / 1e6).toFixed(1) + ' MB · ' + (kept ? 'keep' : 'remove')}));
+      }),
+      button('these are different books', () => { separate.add([...group.ids].sort().join()); doubles = doubles.filter(g => g !== group);
+        reviewing = !!doubles.length; render(); }, 'quiet'))),
+    el('div', {}, button('remove the extra copies', () => settle([...doubles]), 'text'), ' ',
+      button('not now', () => { reviewing = false; render(); }, 'quiet'))];
 }
 
 /* ---- sections ---- */
@@ -157,7 +216,7 @@ function sectionsPage() {
         open && open.section === i + '/' + t ? el('div', {}, button('take out', () => { open = null; s.titles = s.titles.filter(x => x !== t); changed(); })) : null)),
       open && open.section === String(i) ? button('delete this section', () => { open = null; kindle.sections.splice(i, 1); changed(); }, 'quiet') : null);
   });
-  return [...rows, rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
+  return [el('div', {className: 'sections'}, ...rows), rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
     button('new section', () => { kindle.sections.push({name: '', line: '', titles: []}); changed(); }, 'text')];
 }
 
@@ -189,7 +248,7 @@ function kindlePage() {
   if (signin) extra.append(el('p', {textContent: 'Your repository is private. Paste a GitHub token that can read it:'}),
     el('p', {}, el('input', {id: 'token', type: 'password', autocomplete: 'off', placeholder: 'token, then Return',
       onkeydown: e => { if (e.key === 'Enter') saveToken(e.target.value); }})));
-  return [el('div', {className: 'prose'}, ...lines), extra];
+  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), extra)];
 }
 function reviewPage() {
   return [...proposals.map(p => {
@@ -239,6 +298,7 @@ async function addFiles(files) {
     }
     message = skipped.join(' ');
   });
+  findDoubles();
 }
 /* A dropped folder arrives as an entry to walk through. */
 async function filesIn(entry) {
@@ -345,13 +405,14 @@ $('send').onclick = () => working('Sending. Leave the cable in…', async () => 
     authors: kindle.authors, size: kindle.size});
   staged = []; removed = new Set(); dirty = false;
   message = 'Sent. You can unplug the Kindle.';
+  setTimeout(findDoubles);
 });
 setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 /* Look for a newer version once, quietly, when the page opens. */
 api('/api/latest').then(m => { latest = m; if (!busy) render(); }, e => { signin = e.message.includes('Sign in'); });
 (async function connect() {
-  try { await load(); message = ''; render(); }
+  try { await load(); message = ''; render(); findDoubles().catch(() => {}); }
   catch (e) { render(); say(e.message); setTimeout(connect, 3000); }
 })();
 </script>

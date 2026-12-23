@@ -217,7 +217,7 @@ class Companion:
         title, author = book_meta(local, name)
         self.staged[token] = (local, name)
         self.meta[token] = (title, author)
-        return {"token": token, "title": title, "author": author, "file": name}
+        return {"token": token, "title": title, "author": author, "file": name, "size": os.path.getsize(local)}
 
     def send(self, plan):
         self._need_device()
@@ -248,6 +248,10 @@ class Companion:
                 self.device.remove(path)
         sync = self._load("sync.json")
         if sync:
+            for path in plan.get("remove", []):      # taken off on purpose: the folder must not put it back
+                name = safe_name(path)
+                if name in sync["files"]:
+                    sync.setdefault("skip", {})[name] = sync["files"][name]
             for token in plan.get("add", []):
                 if token in self.from_folder:
                     sync["files"][self.staged[token][1]] = self.from_folder.pop(token)
@@ -321,6 +325,8 @@ class Companion:
                 now_seen[source] = [info.st_size, info.st_mtime_ns, print_]
                 # Compare with what was last sent, not with the Kindle: a cleaned-up title
                 # makes the Kindle's copy differ, and it must not be overwritten for that.
+                if name not in have and sync.get("skip", {}).get(name) == print_:
+                    continue
                 if name in have and files.get(name) in (None, print_):
                     files[name] = print_
                     continue
@@ -591,6 +597,8 @@ def make_server(companion, key, port=0):
                         out = companion.stage(query["name"][0], body)
                     elif route == ("POST", "/api/send"):
                         out = companion.send(json.loads(body))
+                    elif route == ("POST", "/api/duplicates"):
+                        out = {"groups": er_meta.duplicates(json.loads(body)["books"])}
                     elif route == ("POST", "/api/folder"):
                         out = companion.set_folder(json.loads(body)["path"])
                     elif route == ("POST", "/api/folder/choose"):

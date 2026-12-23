@@ -26,4 +26,6 @@ The name is part of `VERSION`.
 
 | 0.17 | Queneau | Click, not hover, to show what a row can do |
 
-Next: R.
+| 0.18 | Rilke | A wide list, a floating title and duplicate finding |
+
+Next: S.
