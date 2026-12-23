@@ -12,12 +12,12 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -29,7 +29,7 @@ struct Ui {
     Canvas *c;
     Screen screen, back;
     View view;
-    int view_page, found_page, contents_page, dict_page;
+    int view_page, found_page, contents_page, dict_page, section, section_page;
     VEC(Button) buttons;
     bool quit, dark, dragging;
     char query[64];
@@ -720,13 +720,13 @@ static void all_frame(Ui *u) {
     }
 }
 /* One block of the shared pattern: caps heading, italic line, titles joined by dots. */
-static void block(Ui *u, float y, float h, const char *name, const char *sign, LBook **books, int n) {
+static void block(Ui *u, float y, float h, const char *name, const char *sign, LBook **books, int n, int max_rows) {
     char caps[256];
     upper(caps, sizeof caps, name);
     box(u, 48, y, 440, 1, INK);
     /* titles wrap: as many to a line as fit */
     int rows = 0, start[8], count[8], i = 0;
-    while (i < n && rows < 3) {
+    while (i < n && rows < max_rows) {
         float w = 0; int k = 0;
         while (i + k < n) {
             float one = tw(u, F_REGULAR, 31, lib_shown(books[i + k]->title), 0) + (k ? 36 : 0);
@@ -737,7 +737,12 @@ static void block(Ui *u, float y, float h, const char *name, const char *sign, L
     }
     float off = (int)((h - (112 + 40 * (rows ? rows - 1 : 0))) / 2);
     if (off < 0) off = 0;
-    T(u, 48, y + off + 4, 440, F_MEDIUM, 23, 30, CENTER, .12f, fit(u, F_MEDIUM, 23, .12f, caps, 430));
+    T(u, 48, y + off + 4, 440, F_MEDIUM, 23, 30, CENTER, .12f, fit(u, F_MEDIUM, 23, .12f, caps, i < n ? 290 : 430));
+    if (max_rows == 1 && i < n) {                     /* a section with more than one line holds */
+        char more[24];
+        snprintf(more, sizeof more, "%d more", n - i);
+        T(u, 388, y + off + 4, 100, F_ITALIC, 19, 30, RIGHT, 0, more);
+    }
     T(u, 30, y + off + 38, 476, F_ITALIC, 20, 30, CENTER, 0, fit(u, F_ITALIC, 20, 0, sign, 470));
     for (int r = 0; r < rows; r++) {
         float w[16], total = 0;
@@ -768,6 +773,25 @@ static void foot(Ui *u, int page, int pages) {
     of_pages(u, page, pages, 678);
     if (pages > 1) btn(u, 150, 664, 236, 60, A_MORE, 0);
 }
+static void title_row(Ui *u, float y, LBook *b, long now) {
+    char caps[256], rest[300];
+    upper(caps, sizeof caps, lib_shown(b->title));
+    box(u, 48, y, 440, 1, INK);
+    T(u, 30, y + 5, 476, F_MEDIUM, 21, 26, CENTER, .12f, fit(u, F_MEDIUM, 21, .12f, caps, 440));
+    snprintf(rest, sizeof rest, "%s, ", fit(u, F_REGULAR, 19, 0, b->author, 300));
+    const char *st = lib_status(b, now);
+    float w1 = tw(u, F_REGULAR, 19, rest, 0), w2 = tw(u, F_ITALIC, 19, st, 0), x = 268 - (w1 + w2) / 2;
+    T(u, x, y + 29, w1, F_REGULAR, 19, 22, LEFT, 0, rest);
+    T(u, x + w1, y + 29, w2, F_ITALIC, 19, 22, LEFT, 0, st);
+    btn(u, 48, y + 2, 440, 50, A_OPEN, book_index(u, b));
+}
+static int section_books(const Section *sec, LBook **all, int n, LBook **held) {
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        for (int t = 0; t < sec->titles.n; t++)
+            if (!strcasecmp(all[i]->title, sec->titles.d[t])) { held[k++] = all[i]; break; }
+    return k;
+}
 static void draw_all(Ui *u) {
     long now = time(NULL);
     int n;
@@ -776,7 +800,7 @@ static void draw_all(Ui *u) {
     if (u->view == V_RECENT) {
         int pages = clamp_page(&u->view_page, (n + 3) / 4);
         for (int i = u->view_page * 4, r = 0; i < n && r < 4; i++, r++)
-            block(u, 174 + r * 122, 122, v[i]->author, lib_line(&u->lib, v[i], now), &v[i], 1);
+            block(u, 174 + r * 122, 122, v[i]->author, lib_line(&u->lib, v[i], now), &v[i], 1, 3);
         foot(u, u->view_page, pages);
     } else if (u->view == V_AUTHOR) {
         int authors = 0, first[512], cnt[512];
@@ -810,23 +834,13 @@ static void draw_all(Ui *u) {
                 }
                 line = s;
             }
-            block(u, 174 + r * 122, 122, v[first[a]]->author, line, &v[first[a]], cnt[a]);
+            block(u, 174 + r * 122, 122, v[first[a]]->author, line, &v[first[a]], cnt[a], 3);
         }
         foot(u, u->view_page, pages);
     } else if (u->view == V_TITLE) {
         int pages = clamp_page(&u->view_page, (n + 8) / 9);
         for (int i = u->view_page * 9, r = 0; i < n && r < 9; i++, r++) {
-            float y = 174 + r * 54;
-            char caps[256], rest[300];
-            upper(caps, sizeof caps, lib_shown(v[i]->title));
-            box(u, 48, y, 440, 1, INK);
-            T(u, 30, y + 5, 476, F_MEDIUM, 21, 26, CENTER, .12f, fit(u, F_MEDIUM, 21, .12f, caps, 440));
-            snprintf(rest, sizeof rest, "%s, ", fit(u, F_REGULAR, 19, 0, v[i]->author, 300));
-            const char *st = lib_status(v[i], now);
-            float a = tw(u, F_REGULAR, 19, rest, 0), b = tw(u, F_ITALIC, 19, st, 0), x = 268 - (a + b) / 2;
-            T(u, x, y + 29, a, F_REGULAR, 19, 22, LEFT, 0, rest);
-            T(u, x + a, y + 29, b, F_ITALIC, 19, 22, LEFT, 0, st);
-            btn(u, 48, y + 2, 440, 50, A_OPEN, book_index(u, v[i]));
+            title_row(u, 174 + r * 54, v[i], now);
         }
         box(u, 48, 662, 440, 1, INK);
         if (pages > 1) { of_pages(u, u->view_page, pages, 678); btn(u, 150, 664, 236, 60, A_MORE, 0); }
@@ -843,14 +857,46 @@ static void draw_all(Ui *u) {
         }
         for (int s = u->view_page * 4, r = 0; s < u->lib.sections.n && r < 4; s++, r++) {
             Section *sec = &u->lib.sections.d[s];
-            LBook *held[16]; int k = 0;
+            LBook **held = xrealloc(NULL, sizeof *held * (size_t)(n + 1));
+            int k = 0;                                        /* in the order the file gives them */
             for (int t = 0; t < sec->titles.n; t++)
-                for (int i = 0; i < n && k < 16; i++)
+                for (int i = 0; i < n && k < n; i++)
                     if (!strcasecmp(v[i]->title, sec->titles.d[t])) { held[k++] = v[i]; break; }
-            block(u, 174 + r * 122, 122, sec->name, sec->line, held, k);
+            btn(u, 48, 174 + r * 122, 440, 70, A_SECTION, s);     /* the titles, added after, keep their own taps */
+            block(u, 174 + r * 122, 122, sec->name, sec->line, held, k, 1);
+            free(held);
         }
         foot(u, u->view_page, pages);
     }
+    free(v);
+}
+
+/* One section on its own: every book in it, by title. */
+static void draw_section(Ui *u) {
+    header(u);
+    T(u, 366, 18, 122, F_REGULAR, 24, 44, RIGHT, 0, "Sections");
+    btn(u, 340, 0, 180, 66, A_SECTIONS, 0);
+    if (u->section >= u->lib.sections.n) return;
+    Section *sec = &u->lib.sections.d[u->section];
+    long now = time(NULL);
+    int n;
+    LBook **v = sorted(u, cmp_title, &n), **held = xrealloc(NULL, sizeof *held * (size_t)(n + 1));
+    int k = section_books(sec, v, n, held);
+    char caps[256];
+    upper(caps, sizeof caps, sec->name);
+    T(u, 48, 66, 440, F_MEDIUM, 30, 40, CENTER, .12f, fit(u, F_MEDIUM, 30, .12f, caps, 430));
+    T(u, 30, 112, 476, F_ITALIC, 22, 30, CENTER, 0, fit(u, F_ITALIC, 22, 0, sec->line, 470));
+    int pages = clamp_page(&u->section_page, (k + 8) / 9);
+    for (int i = u->section_page * 9, r = 0; i < k && r < 9; i++, r++) title_row(u, 174 + r * 54, held[i], now);
+    if (!k) T(u, 0, 370, 536, F_ITALIC, 24, 0, CENTER, 0, "Nothing here yet.");
+    if (pages > 1) foot(u, u->section_page, pages);
+    else {
+        char s[48];
+        box(u, 48, 662, 440, 1, INK);
+        snprintf(s, sizeof s, "%s book%s", number_word(k), k == 1 ? "" : "s");
+        T(u, 0, 678, 536, F_ITALIC, 22, 0, CENTER, 0, s);
+    }
+    free(held);
     free(v);
 }
 
@@ -1031,6 +1077,7 @@ void ui_draw(Ui *u, Canvas *c) {
     switch (u->screen) {
     case S_HOME: draw_home(u); break;
     case S_ALL: draw_all(u); break;
+    case S_SECTION: draw_section(u); break;
     case S_SEARCH: draw_search(u); break;
     case S_FOUND: draw_found(u); break;
     case S_PASSAGES: draw_passages(u); break;
@@ -1050,6 +1097,8 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_HOME: clock_page(u, false); return go(u, S_HOME);
     case A_ALL: u->view = V_RECENT; u->view_page = 0; return go(u, S_ALL);
     case A_VIEW: u->view = (View)arg; u->view_page = 0; return go(u, S_ALL);
+    case A_SECTION: u->section = arg; u->section_page = 0; return go(u, S_SECTION);
+    case A_SECTIONS: return go(u, S_ALL);            /* back to the page of sections you left */
     case A_SEARCH: u->query[0] = 0; u->found_page = 0; u->in_book = false; return go(u, S_SEARCH);
     case A_SEARCH_BOOK: u->query[0] = 0; u->in_book = true; return go(u, S_SEARCH);
     case A_PASSAGE: {
@@ -1082,6 +1131,7 @@ static Refresh act(Ui *u, Action a, int arg) {
         else if (u->screen == S_DICT) u->dict_page = (u->dict_page + 1) % u->dict_pages;
         else if (u->screen == S_FOUND) u->found_page++;
         else if (u->screen == S_PASSAGES) u->passage_page = (u->passage_page + 1) % passage_screens(u, 0, false, NULL);
+        else if (u->screen == S_SECTION) u->section_page++;
         else u->view_page++;
         return R_PAGE;
     case A_WIFI: d->set_wifi(arg); return R_PAGE;
@@ -1140,6 +1190,7 @@ Refresh ui_event(Ui *u, Event e) {
             if (u->screen == S_READ) return turn(u, dir);
             if (u->screen == S_CONTENTS) { u->contents_page += dir; return R_PAGE; }
             if (u->screen == S_ALL) { u->view_page += dir; return R_PAGE; }
+            if (u->screen == S_SECTION) { u->section_page += dir; return R_PAGE; }
             if (u->screen == S_FOUND) { u->found_page += dir; return R_PAGE; }
             if (u->screen == S_PASSAGES) { u->passage_page += dir; return R_PAGE; }
             if (u->screen == S_DICT) {

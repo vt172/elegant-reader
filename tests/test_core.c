@@ -227,6 +227,24 @@ static void test_shown(void) {
            "Guidebook 2: Rome"));
 }
 
+/* Sections tab, open a section, turn its pages, open a book from it, and go back. */
+static void test_section_page(const Config *cfg, Canvas *c) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/sections.txt", data);
+    FILE *f = fopen(path, "w");
+    fputs("# Much | Plenty.\nEmma\nPersuasion\nFrankenstein\nMoby Dick\n\n# Bare | Nothing.\n", f);
+    fclose(f);
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 180, 670); tap(u, c, 420, 130);
+    tap(u, c, 268, 190);                                      /* the heading opens the section */
+    ui_event(u, (Event){E_SWIPE, 800, 800, 200, 800}); ui_draw(u, c);
+    tap(u, c, 420, 30); tap(u, c, 268, 320);                  /* back to sections, then the empty one */
+    tap(u, c, 420, 30); tap(u, c, 268, 190); tap(u, c, 268, 200);   /* and a book from the first */
+    ui_free(u);
+    remove(path);
+}
+
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
     Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
@@ -237,6 +255,8 @@ static void test_ui(const char *assets) {
     tap(u, &c, 180, 670); tap(u, &c, 210, 130); tap(u, &c, 310, 130); tap(u, &c, 420, 130);
     ui_free(u);
     cfg.books_dir = books;
+    test_section_page(&cfg, &c);
+    remove(path);
     u = ui_new(&cfg);
     ui_draw(u, &c);
     tap(u, &c, 268, 100);                                     /* open the first book */
