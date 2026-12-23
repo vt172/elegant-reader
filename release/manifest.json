@@ -1,9 +1,9 @@
 {
- "version": "0.32 Faulkner",
- "notes": "The book's title heads each reading page.",
+ "version": "0.33 Goethe",
+ "notes": "An update button at the foot of the app.",
  "files": {
-  "documents/elegant-reader.sh": "170346c1c21c0e0bf9d365825c2336e3d7ebe611ac6887e2983496d4f845828b",
-  "extensions/elegant-reader/VERSION": "dbb7869156fb932a42e965a788f36d471d0372d41aba016a59868be91c0a41ba",
+  "documents/elegant-reader.sh": "d2c46cf9750c381f32290bca315501d7617eb1cf55a6288da402df27b372726f",
+  "extensions/elegant-reader/VERSION": "bf497b926e059823844136d898261ef713b8833cc4b9e30698d867fd96fda32b",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -21,12 +21,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "dbb7869156fb932a42e965a788f36d471d0372d41aba016a59868be91c0a41ba",
+  "VERSION": "bf497b926e059823844136d898261ef713b8833cc4b9e30698d867fd96fda32b",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "c6f3ce996a7a0a38e1814617785de578c4f7df8a788e2ab5a9e1e5885416be9e",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
   "er_mtp.py": "d7b87149d02a69e1bff1682b46942a01ac1926cbc4efc354b1ce9b6a544b9c66",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "aa2c658dbcfddc8ecd583aa361e49f7236da511dcc6ba20b7d25b75bd68d9c6e"
+  "index.html": "86de70180813cb34e541df3a24cdb607494e53ea6848a92f2a7ed023f564d3f8"
  }
 }

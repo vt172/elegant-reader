@@ -57,6 +57,8 @@ input.line{font-style:italic;font-size:19px;color:var(--soft)}
 .more p{margin-top:12px;font-size:19px;color:var(--soft)}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);padding:0 24px 26px}
 footer>div{border-top:1px solid var(--ink);padding-top:14px;font-style:italic;color:var(--soft)}
+footer>div{position:relative}
+#renew{position:absolute;right:0;top:14px;font-size:17px;color:var(--soft)}
 #send{font-style:normal;color:var(--ink);border-bottom:2px solid var(--ink);margin-left:14px}
 .over{outline:1px solid var(--ink);outline-offset:-10px}
 input[type=file]{display:none}
@@ -66,7 +68,7 @@ input[type=file]{display:none}
 <header><h1>Library</h1>
 <nav id="tabs"></nav></header>
 <main id="page"></main>
-<footer><div><span id="message"></span><button id="send" hidden>send to Kindle</button></div></footer>
+<footer><div><span id="message"></span><button id="send" hidden>send to Kindle</button><button id="renew" hidden>update</button></div></footer>
 <input id="add" type="file" accept=".epub" multiple><input id="zip" type="file" accept=".zip">
 <script>
 const key = location.hash.slice(1), $ = id => document.getElementById(id);
@@ -150,6 +152,7 @@ function footer() {
   if (bar) $('message').replaceChildren(...bar.filter(Boolean));
   else $('message').textContent = text;
   $('send').hidden = !dirty || busy || !kindle || !!bar;
+  $('renew').hidden = busy || !kindle || !!bar || dirty;           // never in the way of unsent changes
 }
 
 /* ---- books ---- */
@@ -467,16 +470,40 @@ function install(job) {
     message = 'Done. Unplug the Kindle and open Elegant Reader.';
   });
 }
+/* One press: ask what is newest, then renew whatever is behind, the reader first
+   because renewing the app restarts it. */
+function renew() {
+  working('Asking GitHub…', async () => {
+    latest = await api('/api/latest');
+    const reader = !!kindle.reader && latest.version !== kindle.installed;
+    if (!reader && !latest.app_behind) { message = 'Everything is up to date.'; return; }
+    if (reader) {
+      say('Installing. Leave the cable in…');
+      await api('/api/update', {});
+      kindle = await api('/api/state');
+      message = 'Done. Unplug the Kindle and open Elegant Reader.';
+    }
+    if (latest.app_behind) {
+      say('Renewing the app…');
+      await api('/api/update-app', {});
+      await restarted();
+    }
+  });
+}
+async function restarted() {
+  say('Restarting…');
+  await new Promise(ok => setTimeout(ok, 1500));
+  for (let i = 0; i < 30; i++) {
+    try { await api('/api/progress'); return location.reload(); } catch (e) { await new Promise(ok => setTimeout(ok, 500)); }
+  }
+  message = 'It did not come back. Open Elegant Reader again.';
+}
 function updateApp() {
   if (dirty && !confirm('Updating restarts the app. Lose the changes not yet sent?')) return;
   working('Renewing the app…', async () => {
     await api('/api/update-app', {});
-    dirty = false; say('Restarting…');
-    await new Promise(ok => setTimeout(ok, 1500));
-    for (let i = 0; i < 30; i++) {
-      try { await api('/api/progress'); return location.reload(); } catch (e) { await new Promise(ok => setTimeout(ok, 500)); }
-    }
-    message = 'It did not come back. Open Elegant Reader again.';
+    dirty = false;
+    await restarted();
   });
 }
 async function quit() {
@@ -507,6 +534,7 @@ $('send').onclick = () => working('Sending. Leave the cable in…', async () => 
 setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 /* Look for a newer version once, quietly, when the page opens. */
+$('renew').onclick = renew;
 api('/api/latest').then(m => { latest = m; if (!busy) render(); }, e => { signin = e.message.includes('Sign in'); });
 (async function connect() {
   try { await load(); message = ''; render(); findDoubles().catch(() => {}).then(findLocked); }
