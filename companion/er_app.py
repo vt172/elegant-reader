@@ -98,7 +98,8 @@ def fingerprint(path):
 
 
 # What an app update may replace: these files beside this one, and nothing else.
-APP_FILES = ("er_app.py", "er_mtp.py", "er_meta.py", "check.py", "index.html", "icon.icns")
+FONTS = ("Regular.ttf", "Italic.ttf", "Medium.ttf")
+APP_FILES = ("er_app.py", "er_mtp.py", "er_meta.py", "check.py", "index.html", "icon.icns") + FONTS
 
 
 def safe_name(name):
@@ -565,6 +566,10 @@ def make_server(companion, key, port=0):
             if method == "GET" and url.path == "/":
                 with open(os.path.join(HERE, "index.html"), "rb") as f:
                     return self.reply(200, f.read(), "text/html; charset=utf-8")
+            if method == "GET" and url.path[:7] == "/fonts/" and url.path[7:] in FONTS:
+                for folder in (HERE, os.path.join(HERE, "..", "assets", "fonts")):    # the app, or a checkout
+                    with contextlib.suppress(OSError):
+                        return self.reply(200, _read(os.path.join(folder, url.path[7:])), "font/ttf")
             if not secrets.compare_digest(self.headers.get("X-Key", ""), key):
                 return self.reply(403, {"error": "forbidden"})
             companion.seen = time.monotonic()

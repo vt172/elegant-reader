@@ -5,77 +5,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Elegant Reader</title>
 <style>
-:root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63;--rule:#d5d0c5}
-@media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d;--rule:#3a372f}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.45 "EB Garamond",Garamond,"Iowan Old Style",Georgia,serif;padding:0 24px 120px}
-main{max-width:860px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:0 40px}
-header,.wide{grid-column:1/-1}
-header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--rule);padding:22px 0 10px}
-h1{font-weight:400;font-size:30px;margin:0} h2{font-weight:400;font-size:15px;letter-spacing:.14em;text-transform:uppercase;margin:28px 0 10px}
-i,.soft{color:var(--soft)}
-button,.button{font:inherit;color:var(--ink);background:none;border:1px solid var(--ink);border-radius:2px;padding:5px 14px;cursor:pointer}
-button.quiet{border:0;padding:0 4px;color:var(--soft);font-style:italic}
-button:disabled{opacity:.35;cursor:default}
-ul{list-style:none;margin:0;padding:0}
-li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--rule)}
-li .t{flex:1} li.new .t::after{content:" · new";color:var(--soft);font-style:italic}
-li.gone .t{text-decoration:line-through;color:var(--soft)}
-li[draggable=true]{cursor:grab}
-input,select{font:inherit;color:var(--ink);background:none;border:0;border-bottom:1px solid var(--rule);padding:3px 0;width:100%}
-input.line{font-style:italic}
-.drop{border:1px dashed var(--soft);padding:14px;text-align:center;color:var(--soft);font-style:italic;margin-top:12px;display:block;cursor:pointer}
-.section{border:1px solid var(--rule);padding:12px 14px;margin-bottom:14px}
-.over{outline:2px solid var(--ink)}
-footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--rule);padding:14px 24px;display:flex;gap:18px;justify-content:center;align-items:baseline}
-#message{font-style:italic}
+@font-face{font-family:ER;src:url(/fonts/Regular.ttf)}
+@font-face{font-family:ER;font-style:italic;src:url(/fonts/Italic.ttf)}
+@font-face{font-family:ER;font-weight:500;src:url(/fonts/Medium.ttf)}
+:root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63}
+@media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--paper);color:var(--ink);font:22px/1.35 ER,Garamond,Georgia,serif;text-align:center;padding:0 24px 130px}
+header h1{font-weight:400;font-size:44px;padding-top:40px}
+nav{display:flex;justify-content:center;gap:44px;margin:14px 0 38px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+nav button{border-bottom:2px solid transparent}
+nav button.on{border-color:var(--ink)}
+main,footer>div{width:500px;max-width:100%;margin:0 auto}
+.row{border-top:1px solid var(--ink);padding:16px 0 18px}
+.row:last-of-type{border-bottom:1px solid var(--ink)}
+.caps{font-weight:500;font-size:20px;letter-spacing:.12em;text-transform:uppercase;overflow-wrap:anywhere}
+.under{font-size:19px;color:var(--soft);min-height:26px}
+.gone .caps{text-decoration:line-through;color:var(--soft)}
+.under .acts{display:none;font-style:italic;color:var(--ink)}
+.row:hover .acts,.row:focus-within .acts{display:inline}
+.row:hover .who,.row:focus-within .who{display:none}
+.row.open .acts,.row.open .who{display:none}
+.under button{font-style:italic;padding:0 6px}
+.title{font-size:28px;line-height:1.4;position:relative}
+.title button{position:absolute;left:100%;margin-left:8px;top:8px;white-space:nowrap}
+.title button,.quiet{color:var(--soft);font-style:italic;font-size:18px}
+.title button,.hover{visibility:hidden}
+.title:hover button,.title:focus-within button,.row:hover .hover,.row:focus-within .hover{visibility:visible}
+input{font:inherit;color:inherit;background:none;border:0;width:100%;text-align:center}
+input:focus{outline:0;border-bottom:1px solid var(--soft)}
+input.caps{color:var(--ink)}
+input.line{font-style:italic;font-size:19px;color:var(--soft)}
+.text{margin-top:18px;font-style:italic;display:inline-block}
+.empty{font-style:italic;color:var(--soft);padding:60px 0}
+.prose{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:40px 0;font-size:28px;line-height:1.8}
+.link{border-bottom:1px solid var(--ink);line-height:1.2}
+.more p{margin-top:12px;font-size:19px;color:var(--soft)}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);padding:0 24px 26px}
+footer>div{border-top:1px solid var(--ink);padding-top:14px;font-style:italic;color:var(--soft)}
+#send{font-style:normal;color:var(--ink);border-bottom:2px solid var(--ink);margin-left:14px}
+.over{outline:1px solid var(--ink);outline-offset:-10px}
 input[type=file]{display:none}
-@media (max-width:700px){main{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<main>
-  <header><h1>Elegant Reader</h1><span><span id="status" class="soft">Looking for your Kindle…</span> <button id="quit" class="quiet">Quit</button></span></header>
-  <div>
-    <h2>Books</h2>
-    <ul id="books"></ul>
-    <label class="drop" id="drop">Drop EPUB books or a folder here, or click to choose<input id="add" type="file" accept=".epub" multiple></label>
-    <h2>A folder to keep in step</h2>
-    <p id="folder" class="soft"></p>
-    <p><button id="chooseFolder">Choose folder</button> <button id="sync">Sync now</button></p>
-    <p><button id="clean">Clean up titles</button></p>
-    <div id="review" hidden>
-      <p class="soft">Suggestions from Open Library. Tick the ones that are right; you can correct them first.</p>
-      <ul id="matches"></ul>
-      <p><button id="apply">Write into the books</button> <button id="closeReview" class="quiet">cancel</button></p>
-    </div>
-  </div>
-  <div>
-    <h2>Sections</h2>
-    <p class="soft">Drag a book onto a section.</p>
-    <div id="sections"></div>
-    <button id="newSection">New section</button>
-    <h2>Authors</h2>
-    <ul id="authors"></ul>
-    <h2>Text size</h2>
-    <select id="size"></select>
-  </div>
-  <div class="wide">
-    <h2>Reader software</h2>
-    <p id="version" class="soft"></p>
-    <button id="check">Check for updates</button>
-    <button id="update" hidden>Install update</button>
-    <button id="updateApp" hidden>Update this app</button>
-    <label class="button">Install from a zip<input id="zip" type="file" accept=".zip"></label>
-    <button id="rollback" class="quiet" hidden>go back to the previous version</button>
-    <p id="signin" hidden>Your repository is private. Paste a GitHub token that can read it:
-      <input id="token" type="password" autocomplete="off"><button id="saveToken">Save</button></p>
-  </div>
-</main>
-<footer><button id="send" disabled>Send to Kindle</button><span id="message"></span></footer>
+<header><h1>Library</h1>
+<nav id="tabs"></nav></header>
+<main id="page"></main>
+<footer><div><span id="message"></span><button id="send" hidden>send to Kindle</button></div></footer>
+<input id="add" type="file" accept=".epub" multiple><input id="zip" type="file" accept=".zip">
 <script>
 const key = location.hash.slice(1), $ = id => document.getElementById(id);
 let kindle = null, staged = [], removed = new Set(), dirty = false, busy = false;
+let tab = 'books', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
 
 async function api(path, body, raw) {
   const r = await fetch(path, {method: body === undefined ? 'GET' : 'POST', headers: {'X-Key': key},
@@ -84,132 +68,147 @@ async function api(path, body, raw) {
   if (!r.ok) throw new Error(out.error);
   return out;
 }
-const say = text => { $('message').textContent = text; };
+const el = (tag, props = {}, ...children) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...children.filter(c => c !== null && c !== false)); return n;
+};
+const button = (text, onclick, className = '') => el('button', {textContent: text, onclick, className, type: 'button', disabled: busy});
+const link = (text, onclick) => button(text, onclick, 'link');
+const words = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] || String(n);
+const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
+const say = text => { message = text; footer(); };
+const changed = () => { dirty = true; message = ''; render(); };
+const touched = () => { dirty = true; message = ''; footer(); };       // while typing, leave the page alone
+const allBooks = () => kindle ? [...staged, ...kindle.books] : [];
+
 async function working(text, job) {
   if (busy) return;
-  busy = true; say(text); render();
+  busy = true; message = text; render();
   const watch = setInterval(async () => {       // long jobs say how far they are
     try { const p = (await api('/api/progress')).progress; if (busy && p) say(p); } catch (e) {}
   }, 700);
-  try { await job(); } catch (e) { say(e.message); }
+  try { await job(); } catch (e) { message = e.message; }
   clearInterval(watch);
   busy = false; render();
 }
-const el = (tag, props = {}, ...children) => {
-  const n = Object.assign(document.createElement(tag), props);
-  n.append(...children); return n;
-};
-const changed = () => { dirty = true; say('Not sent yet.'); render(); };
-const allBooks = () => [...kindle.books, ...staged];
+
+/* ---- the foot of every page: what is waiting, or what is happening ---- */
+function footer() {
+  const adds = staged.length, outs = removed.size;
+  let text = message;
+  if (!text && dirty) text = [adds && count(adds, 'book') + ' waiting.', outs && count(outs, 'book') + ' to remove.']
+    .filter(Boolean).join(' ') || 'Changes waiting.';
+  if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
+    : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
+  $('message').textContent = text;
+  $('send').hidden = !dirty || busy || !kindle;
+}
+
+/* ---- books ---- */
+function bookRow(b) {
+  const gone = removed.has(b.path), isOpen = open && open.book === (b.path || b.token);
+  const row = el('div', {className: 'row' + (gone ? ' gone' : '') + (isOpen ? ' open' : ''), tabIndex: 0});
+  const under = el('div', {className: 'under'});
+  const show = what => () => { open = what && {book: b.path || b.token, what}; render(); };
+  if (isOpen && open.what === 'file') {
+    under.append(...kindle.sections.filter(s => s.name).map(s => button(s.name, () => {
+      for (const other of kindle.sections) other.titles = other.titles.filter(t => t !== b.title);
+      s.titles.push(b.title); open = null; changed();
+    })), button('a new section', () => { open = null; kindle.sections.push({name: '', line: '', titles: [b.title]}); tab = 'sections'; changed(); }, 'quiet'),
+      button('cancel', show(null), 'quiet'));
+  } else if (isOpen) {
+    const lines = new Map(kindle.authors);
+    under.append(el('input', {className: 'line', value: lines.get(b.author) || '', placeholder: 'a line about ' + b.author,
+      oninput: e => { lines.set(b.author, e.target.value); kindle.authors = [...lines]; touched(); },
+      onkeydown: e => { if (e.key === 'Enter' || e.key === 'Escape') { open = null; render(); } },
+      onblur: () => { open = null; setTimeout(render, 150); }}));
+  } else {
+    under.append(el('span', {className: 'who', textContent: b.author + (b.token ? ' · new' : '')}));
+    const acts = el('span', {className: 'acts'});
+    if (gone) acts.append(button('keep', () => { removed.delete(b.path); dirty = !!(staged.length || removed.size); render(); }));
+    else acts.append(button('file under…', show('file')), '·', button('the author’s line', show('line')), '·', button('remove', () => {
+      if (b.token) { staged = staged.filter(s => s !== b); dirty = !!(staged.length || removed.size); render(); }
+      else { removed.add(b.path); changed(); }
+    }));
+    under.append(acts);
+  }
+  row.append(el('div', {className: 'caps', textContent: b.title}), under);
+  return row;
+}
+function booksPage() {
+  const books = allBooks();
+  const add = button(books.length ? 'add a book' : 'choose one', () => $('add').click(), 'text');
+  if (!books.length) return [el('div', {className: 'empty', textContent: 'Drop a book or a folder anywhere.'}), add];
+  return [...books.map(bookRow), add];
+}
+
+/* ---- sections ---- */
+function sectionsPage() {
+  const rows = kindle.sections.map((s, i) => {
+    const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls,
+      oninput: e => { s[prop] = e.target.value; touched(); }});
+    return el('div', {className: 'row'}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line'),
+      ...s.titles.map(t => el('div', {className: 'title'}, t + ' ',
+        button('take out', () => { s.titles = s.titles.filter(x => x !== t); changed(); }))),
+      button('delete section', () => { kindle.sections.splice(i, 1); changed(); }, 'quiet hover'));
+  });
+  return [...rows, rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
+    button('new section', () => { kindle.sections.push({name: '', line: '', titles: []}); changed(); }, 'text')];
+}
+
+/* ---- the Kindle, in sentences ---- */
+const SIZES = [[18, 'the smallest'], [20, 'small'], [22, 'medium'], [25, 'large'], [28, 'the largest']];
+function sentence(...parts) { return el('div', {}, ...parts); }
+function kindlePage() {
+  if (proposals.length) return reviewPage();
+  const folder = kindle.folder ? kindle.folder.split('/').filter(Boolean).pop() : '';
+  const size = (SIZES.find(s => s[0] === kindle.size) || [0, 'size ' + kindle.size])[1];
+  const lines = [];
+  lines.push(folder ? sentence('Your books follow the folder ', link(folder, chooseFolder), ', ', link('sync now', sync), '.')
+    : sentence('Your books follow ', link('no folder', chooseFolder), ' yet.'));
+  lines.push(open && open.what === 'size'
+    ? sentence(...SIZES.flatMap(([n, name]) => [button(name.replace('the ', ''), () => { open = null; kindle.size = n; changed(); }, n === kindle.size ? 'link' : ''), ' ']))
+    : sentence('They are set in ', link(size, () => { open = {what: 'size'}; render(); }), ' type.'));
+  lines.push(sentence('Their titles ', link('could be checked', checkTitles), '.'));
+  if (!kindle.reader) lines.push(sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.'));
+  else if (latest && latest.version !== kindle.installed) lines.push(sentence('A newer reader ', link('is waiting', () => install(() => api('/api/update', {}))), '.'));
+  else lines.push(sentence('Your reader is ', link((kindle.installed || 'an early version').replace(/^(\S+) (.+)$/, '$1, “$2”'), checkUpdates), '.'));
+  if (latest && latest.app_behind) lines.push(sentence('This app ', link('can be renewed', updateApp), '.'));
+  const extra = el('div', {className: 'more'}, button(more ? 'less' : 'more', () => { more = !more; render(); }, 'text'));
+  if (more) {
+    extra.append(el('p', {}, button('look for updates', checkUpdates)),
+      el('p', {}, button('install from a zip', () => $('zip').click())),
+      kindle.backup ? el('p', {}, button('go back to the previous reader', () => install(() => api('/api/rollback', {})))) : '',
+      el('p', {}, button('quit', quit)));
+  }
+  if (signin) extra.append(el('p', {textContent: 'Your repository is private. Paste a GitHub token that can read it:'}),
+    el('p', {}, el('input', {id: 'token', type: 'password', autocomplete: 'off', placeholder: 'token, then Return',
+      onkeydown: e => { if (e.key === 'Enter') saveToken(e.target.value); }})));
+  return [el('div', {className: 'prose'}, ...lines), extra];
+}
+function reviewPage() {
+  return [...proposals.map(p => {
+    const field = (prop, cls, label) => el('input', {value: p[prop], className: cls, ariaLabel: label, oninput: e => { p[prop] = e.target.value; }});
+    return el('div', {className: 'row' + (p.use ? '' : ' gone')}, field('title', 'caps', 'New title'), field('author', 'line', 'New author'),
+      el('div', {className: 'under'}, 'was ' + p.was + ' · ', button(p.use ? 'leave it' : 'use this', () => { p.use = !p.use; render(); })));
+  }), el('div', {}, button('write them into the books', applyTitles, 'text'), ' ',
+    button('cancel', () => { proposals = []; say(''); render(); }, 'quiet'))];
+}
 
 function render() {
-  $('send').disabled = busy || !dirty || !kindle;
-  $('clean').disabled = $('apply').disabled = $('chooseFolder').disabled = busy || !kindle;
-  $('sync').disabled = busy || !kindle || !kindle.folder;
-  $('folder').textContent = kindle && kindle.folder || 'None chosen yet.';
-  if (!kindle) return;
-  $('status').textContent = 'Kindle connected · ' + (kindle.free / 1e9).toFixed(1) + ' GB free';
-  $('books').replaceChildren(...allBooks().map(b => {
-    const gone = removed.has(b.path);
-    const li = el('li', {className: b.token ? 'new' : gone ? 'gone' : '', draggable: !gone},
-      el('span', {className: 't'}, b.title + ' ', el('i', {}, b.author)),
-      el('button', {className: 'quiet', textContent: gone ? 'keep' : 'remove', onclick: () => {
-        if (b.token) staged = staged.filter(s => s !== b);
-        else if (gone) removed.delete(b.path);
-        else if (confirm('Delete “' + b.title + '” from the Kindle when you next send?')) removed.add(b.path);
-        else return;
-        changed();
-      }}));
-    li.ondragstart = e => e.dataTransfer.setData('text/x-title', b.title);
-    return li;
-  }));
-  if (!allBooks().length) $('books').append(el('li', {}, el('i', {}, 'No EPUB books yet.')));
-  if (document.activeElement && document.activeElement.closest('#sections,#authors')) return;   // don't yank a field being typed in
-  renderSections(); renderAuthors();
-  $('size').value = kindle.size;
-  $('version').textContent = !kindle.reader ? 'The reader is not on this Kindle yet: install it from elegant-reader.zip.'
-    : 'Installed: ' + (kindle.installed || 'an early version') + '.';
-  $('rollback').hidden = !kindle.backup;
+  if (document.activeElement && document.activeElement.matches('#page input') && !open) { footer(); return; }
+  $('tabs').replaceChildren(...['books', 'sections', 'kindle'].map(name =>
+    el('button', {textContent: name, className: tab === name ? 'on' : '', type: 'button',
+      onclick: () => { tab = name; open = null; message = busy ? message : ''; document.activeElement.blur(); render(); }})));
+  const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
+    : tab === 'books' ? booksPage() : tab === 'sections' ? sectionsPage() : kindlePage();
+  $('page').replaceChildren(...page.filter(Boolean));
+  const field = open && open.what === 'line' && $('page').querySelector('.row.open input');
+  if (field) field.focus();
+  footer();
 }
-let proposals = [];
-function renderReview() {
-  $('review').hidden = !proposals.length;
-  $('matches').replaceChildren(...proposals.map(p => el('li', {},
-    el('input', {type: 'checkbox', checked: p.use, style: 'width:auto', onchange: e => { p.use = e.target.checked; }}),
-    el('span', {className: 't'}, el('i', {}, 'now: ' + p.was), 
-      el('input', {value: p.title, ariaLabel: 'New title', oninput: e => { p.title = e.target.value; }}),
-      el('input', {value: p.author, className: 'line', ariaLabel: 'New author', oninput: e => { p.author = e.target.value; }})))));
-}
-$('clean').onclick = () => {
-  if (!kindle) return;
-  if (dirty) return say('Send your changes first, then clean up.');
-  working('Looking up your books…', async () => {
-    proposals = []; renderReview();
-    let missed = 0;
-    for (const [i, b] of kindle.books.entries()) {
-      say('Looking up ' + (i + 1) + ' of ' + kindle.books.length + '…');
-      const m = (await api('/api/lookup?path=' + encodeURIComponent(b.path))).match;
-      if (!m) missed++;
-      else if (m.title !== b.title || m.author !== b.author)
-        proposals.push({path: b.path, was: b.title + ', ' + b.author, title: m.title, author: m.author, use: m.sure});
-    }
-    renderReview();
-    say((proposals.length ? proposals.length + ' to look over.' : 'Nothing to change.')
-      + (missed ? ' ' + missed + ' not found.' : ''));
-  });
-};
-$('chooseFolder').onclick = () => working('Choose a folder in the window that opened…', async () => {
-  kindle.folder = (await api('/api/folder/choose', {})).folder;
-  say(kindle.folder ? 'Press Sync now to compare it with the Kindle.' : '');
-});
-$('sync').onclick = () => working('Comparing the folder with the Kindle…', async () => {
-  const out = await api('/api/sync', {});
-  const names = new Set(out.add.map(b => b.file));
-  staged = staged.filter(b => !names.has(b.file)).concat(out.add);
-  for (const path of out.remove) removed.add(path);
-  const any = out.add.length + out.remove.length;
-  if (any) dirty = true;
-  say((any ? out.add.length + ' to add, ' + out.remove.length + ' to remove. Look over the list, then Send to Kindle.'
-    : 'The Kindle already matches the folder.') + (out.skipped.length ? ' ' + out.skipped.join(' ') : ''));
-});
-$('closeReview').onclick = () => { proposals = []; renderReview(); say(''); };
-$('apply').onclick = () => {
-  const chosen = proposals.filter(p => p.use);
-  if (dirty) return say('Send your changes first, then clean up.');
-  if (!chosen.length) return say('Tick at least one.');
-  working('Rewriting your books. Leave the cable in…', async () => {
-    const out = await api('/api/retitle', chosen);
-    kindle = out; proposals = []; renderReview();
-    say('Changed ' + out.changed + '. ' + (out.failed.length ? 'Left as they were: ' + out.failed.join('; ') : 'You can unplug the Kindle.'));
-  });
-};
-function renderSections() {
-  $('sections').replaceChildren(...kindle.sections.map((s, i) => {
-    const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls || '',
-      oninput: e => { s[prop] = e.target.value; dirty = true; $('send').disabled = false; say('Not sent yet.'); }});
-    const box = el('div', {className: 'section'}, field('name', 'Section name'), field('line', 'Its line', 'line'),
-      el('ul', {}, ...s.titles.map(t => el('li', {}, el('span', {className: 't', textContent: t}),
-        el('button', {className: 'quiet', textContent: 'take out', onclick: () => { s.titles = s.titles.filter(x => x !== t); changed(); }})))),
-      el('button', {className: 'quiet', textContent: 'delete section', onclick: () => { kindle.sections.splice(i, 1); changed(); }}));
-    box.ondragover = e => { e.preventDefault(); box.classList.add('over'); };
-    box.ondragleave = () => box.classList.remove('over');
-    box.ondrop = e => {
-      e.preventDefault(); box.classList.remove('over');
-      const t = e.dataTransfer.getData('text/x-title');
-      if (t && !s.titles.includes(t)) { s.titles.push(t); changed(); }
-    };
-    return box;
-  }));
-}
-function renderAuthors() {
-  const lines = new Map(kindle.authors);
-  const names = [...new Set([...allBooks().map(b => b.author), ...lines.keys()])].sort();
-  $('authors').replaceChildren(...names.map(name => el('li', {}, el('span', {textContent: name}),
-    el('input', {className: 'line', value: lines.get(name) || '', placeholder: 'a line about them', oninput: e => {
-      lines.set(name, e.target.value); kindle.authors = [...lines];
-      dirty = true; $('send').disabled = false; say('Not sent yet.');
-    }}))));
-}
+
+/* ---- the work ---- */
 async function load() {
   kindle = await api('/api/state');
   staged = []; removed = new Set(); dirty = false;
@@ -222,6 +221,7 @@ async function addFiles(files) {
   const have = new Set(kindle.books.map(b => b.path.split('/').pop() + ':' + b.size));
   const books = epubs.filter(f => !have.has(f.name + ':' + f.size));    // no need to send those again
   if (!books.length) return say('The Kindle already has all of those.');
+  tab = 'books';
   await working('Reading your books…', async () => {
     const skipped = [];
     for (const [i, f] of books.entries()) {
@@ -232,7 +232,7 @@ async function addFiles(files) {
         dirty = true;
       } catch (e) { skipped.push(e.message); }
     }
-    say((dirty ? 'Not sent yet. ' : '') + skipped.join(' '));
+    message = skipped.join(' ');
   });
 }
 /* A dropped folder arrives as an entry to walk through. */
@@ -246,77 +246,108 @@ async function filesIn(entry) {
     for (const e of some) found.push(...await filesIn(e));
   }
 }
-$('add').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
-for (const type of ['dragover', 'drop']) window.addEventListener(type, e => {
-  if (!e.dataTransfer.types.includes('Files')) return;
-  e.preventDefault();
-  if (type === 'drop') {
-    const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry());   // only readable during the drop
-    Promise.all(entries.map(filesIn)).then(lists => addFiles(lists.flat()), () => say('That could not be read.'));
-  }
+const chooseFolder = () => working('Choose a folder in the window that opened…', async () => {
+  kindle.folder = (await api('/api/folder/choose', {})).folder;
+  message = '';
 });
-$('newSection').onclick = () => { if (kindle) { kindle.sections.push({name: '', line: '', titles: []}); changed(); } };
-$('size').append(...Array.from({length: 13}, (_, i) => el('option', {value: 18 + i, textContent: 18 + i + (i === 4 ? '  (usual)' : '')})));
-$('size').onchange = e => { kindle.size = +e.target.value; changed(); };
-$('send').onclick = () => working('Sending. Leave the cable in…', async () => {
-  document.activeElement.blur();
-  kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
-    authors: kindle.authors, size: kindle.size});
-  staged = []; removed = new Set(); dirty = false;
-  say('Sent. You can unplug the Kindle.');
+const sync = () => working('Comparing the folder with the Kindle…', async () => {
+  const out = await api('/api/sync', {});
+  const names = new Set(out.add.map(b => b.file));
+  staged = staged.filter(b => !names.has(b.file)).concat(out.add);
+  for (const path of out.remove) removed.add(path);
+  const any = out.add.length + out.remove.length;
+  if (any) { dirty = true; tab = 'books'; }
+  message = (any ? out.add.length + ' to add, ' + out.remove.length + ' to remove.' : 'The Kindle already matches the folder.')
+    + (out.skipped.length ? ' ' + out.skipped.join(' ') : '');
 });
-$('check').onclick = () => working('Asking GitHub…', async () => {
-  try {
-    const m = await api('/api/latest');
-    const fresh = !kindle || m.version !== kindle.installed;
-    $('update').hidden = !fresh;
-    $('updateApp').hidden = !m.app_behind;
-    say(fresh || m.app_behind ? 'Version ' + m.version + ' is ready. ' + (m.notes || '') : 'You have the latest version.');
-  } catch (e) { $('signin').hidden = !e.message.includes('Sign in'); throw e; }
-});
-async function install(job) {
-  await working('Installing. Leave the cable in…', async () => {
+function checkTitles() {
+  if (dirty) return say('Send your changes first.');
+  working('Looking up your books…', async () => {
+    const found = [];
+    let missed = 0;
+    for (const [i, b] of kindle.books.entries()) {
+      say('Looking up ' + (i + 1) + ' of ' + kindle.books.length + '…');
+      const m = (await api('/api/lookup?path=' + encodeURIComponent(b.path))).match;
+      if (!m) missed++;
+      else if (m.title !== b.title || m.author !== b.author)
+        found.push({path: b.path, was: b.title + ', ' + b.author, title: m.title, author: m.author, use: m.sure});
+    }
+    proposals = found;
+    message = (found.length ? count(found.length, 'title') + ' to look over.' : 'Your titles are as they should be.')
+      + (missed ? ' ' + count(missed, 'book') + ' not found.' : '');
+  });
+}
+function applyTitles() {
+  const chosen = proposals.filter(p => p.use);
+  if (dirty) return say('Send your changes first.');
+  if (!chosen.length) return say('Choose at least one.');
+  working('Rewriting your books. Leave the cable in…', async () => {
+    const out = await api('/api/retitle', chosen);
+    kindle = out; proposals = [];
+    message = 'Changed ' + out.changed + '. ' + (out.failed.length ? 'Left as they were: ' + out.failed.join('; ') : 'You can unplug the Kindle.');
+  });
+}
+function checkUpdates() {
+  working('Asking GitHub…', async () => {
+    try { latest = await api('/api/latest'); signin = false; }
+    catch (e) { signin = e.message.includes('Sign in'); throw e; }
+    message = latest.version !== (kindle && kindle.installed) || latest.app_behind ? 'Version ' + latest.version + ' is ready.' : 'You have the latest version.';
+  });
+}
+function saveToken(token) {
+  working('Saving…', async () => { await api('/api/token', {token}); signin = false; message = 'Saved.'; });
+}
+function install(job) {
+  working('Installing. Leave the cable in…', async () => {
     await job();
     const fresh = await api('/api/state');
     kindle = dirty ? {...kindle, installed: fresh.installed, reader: fresh.reader, backup: fresh.backup, free: fresh.free} : fresh;
-    $('update').hidden = true;
-    say('Done. Unplug the Kindle and open Elegant Reader.');
+    message = 'Done. Unplug the Kindle and open Elegant Reader.';
   });
 }
-$('updateApp').onclick = () => {
+function updateApp() {
   if (dirty && !confirm('Updating restarts the app. Lose the changes not yet sent?')) return;
-  working('Updating the app…', async () => {
+  working('Renewing the app…', async () => {
     await api('/api/update-app', {});
     dirty = false; say('Restarting…');
     await new Promise(ok => setTimeout(ok, 1500));
     for (let i = 0; i < 30; i++) {
       try { await api('/api/progress'); return location.reload(); } catch (e) { await new Promise(ok => setTimeout(ok, 500)); }
     }
-    say('It did not come back. Open Elegant Reader again.');
+    message = 'It did not come back. Open Elegant Reader again.';
   });
-};
-/* Look for a newer version once, quietly, when the page opens. */
-api('/api/latest').then(m => {
-  $('updateApp').hidden = !m.app_behind;
-  if (m.app_behind) say('A new version of this app is ready (' + m.version + ').');
-}, e => { if (e.message.includes('Sign in')) $('signin').hidden = false; });
-$('update').onclick = () => install(() => api('/api/update', {}));
-$('zip').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) install(() => api('/api/update-zip', f, true)); };
-$('rollback').onclick = () => install(() => api('/api/rollback', {}));
-$('saveToken').onclick = () => working('Saving…', async () => {
-  await api('/api/token', {token: $('token').value}); $('token').value = ''; $('signin').hidden = true; say('Saved. Check again.');
-});
-setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
-$('quit').onclick = async () => {
+}
+async function quit() {
   if (dirty && !confirm('Quit without sending your changes to the Kindle?')) return;
   try { await api('/api/quit', {}); } catch (e) { return say(e.message); }
   dirty = false;
-  document.body.textContent = 'Elegant Reader has quit. You can close this tab.';
-};
+  document.body.textContent = 'Elegant Reader has quit.';
+}
+$('add').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+$('zip').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) install(() => api('/api/update-zip', f, true)); };
+for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(type, e => {
+  if (type === 'dragleave') { if (!e.relatedTarget) document.body.classList.remove('over'); return; }
+  if (!e.dataTransfer.types.includes('Files')) return;
+  e.preventDefault();
+  document.body.classList.toggle('over', type === 'dragover');
+  if (type === 'drop') {
+    const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry());   // only readable during the drop
+    Promise.all(entries.map(filesIn)).then(lists => addFiles(lists.flat()), () => say('That could not be read.'));
+  }
+});
+$('send').onclick = () => working('Sending. Leave the cable in…', async () => {
+  kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
+    authors: kindle.authors, size: kindle.size});
+  staged = []; removed = new Set(); dirty = false;
+  message = 'Sent. You can unplug the Kindle.';
+});
+setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+/* Look for a newer version once, quietly, when the page opens. */
+api('/api/latest').then(m => { latest = m; if (!busy) render(); }, e => { signin = e.message.includes('Sign in'); });
 (async function connect() {
-  try { await load(); say(''); render(); }
-  catch (e) { $('status').textContent = 'No Kindle yet'; say(e.message); setTimeout(connect, 3000); }
+  try { await load(); message = ''; render(); }
+  catch (e) { render(); say(e.message); setTimeout(connect, 3000); }
 })();
 </script>
 </body>

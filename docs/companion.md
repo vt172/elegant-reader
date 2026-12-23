@@ -39,3 +39,10 @@ The app looks at `release/` on the main branch when its page opens and offers *U
 when its own files differ. If the repository is private, paste in a GitHub token
 that can read it. Whoever can push to that branch decides what the app runs.
 A change to `app.swift` or to `Info.plist` still needs `make_app.sh`.
+
+## The three pages
+
+*books* lists titles; pointing at one offers *file under…*, the author's line and *remove*.
+*sections* is edited in place. *kindle* says in sentences what can be changed: the folder, type
+size, titles and reader, with rarer things under *more*. A book or folder can be dropped anywhere,
+and *send to Kindle* appears only when something is waiting.

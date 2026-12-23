@@ -22,4 +22,6 @@ The name is part of `VERSION`.
 
 | 0.15 | Orwell | A Garamond icon |
 
-Next: P.
+| 0.16 | Plath | The Mac app redesigned as three quiet pages |
+
+Next: Q.
