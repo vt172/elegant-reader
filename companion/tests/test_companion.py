@@ -68,7 +68,7 @@ class Folder(unittest.TestCase):
     def test_the_app_updates_itself_all_or_nothing(self):
         home = tempfile.mkdtemp(dir=TMP)
         for n in er_app.APP_FILES:
-            if n not in er_app.FONTS:                # those live in assets/fonts until the app is built
+            if n not in er_app.FONTS + ("VERSION",):  # those join the folder when the app is built
                 shutil.copy(os.path.join(er_app.HERE, n), home)
         self.app.home_of_app = home
         def release(page, digest=None):

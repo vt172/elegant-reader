@@ -52,6 +52,7 @@ input.line{font-style:italic;font-size:19px;color:var(--soft)}
 .empty{font-style:italic;color:var(--soft);padding:60px 0}
 .prose{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:40px 0;font-size:28px;line-height:1.8}
 .link{border-bottom:1px solid var(--ink);line-height:1.2}
+.own{font-style:italic;font-size:18px;color:var(--soft);margin-top:12px}
 .more p{margin-top:12px;font-size:19px;color:var(--soft)}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);padding:0 24px 26px}
 footer>div{border-top:1px solid var(--ink);padding-top:14px;font-style:italic;color:var(--soft)}
@@ -249,6 +250,7 @@ function sectionsPage() {
 
 /* ---- the Kindle, in sentences ---- */
 const SIZES = [[18, 'the smallest'], [20, 'small'], [22, 'medium'], [25, 'large'], [28, 'the largest']];
+const named = version => version.replace(/^([\d.]+) (.+)$/, '$1, “$2”');
 function sentence(...parts) { return el('div', {}, ...parts); }
 function kindlePage() {
   if (proposals.length) return reviewPage();
@@ -263,7 +265,7 @@ function kindlePage() {
   lines.push(sentence('Their titles ', link('could be checked', checkTitles), '.'));
   if (!kindle.reader) lines.push(sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.'));
   else if (latest && latest.version !== kindle.installed) lines.push(sentence('A newer reader ', link('is waiting', () => install(() => api('/api/update', {}))), '.'));
-  else lines.push(sentence('Your reader is ', link((kindle.installed || 'an early version').replace(/^(\S+) (.+)$/, '$1, “$2”'), checkUpdates), '.'));
+  else lines.push(sentence('Your reader is ', link(named(kindle.installed || 'an early version'), checkUpdates), '.'));
   if (latest && latest.app_behind) lines.push(sentence('This app ', link('can be renewed', updateApp), '.'));
   const extra = el('div', {className: 'more'}, button(more ? 'less' : 'more', () => { more = !more; render(); }, 'text'));
   if (more) {
@@ -275,7 +277,8 @@ function kindlePage() {
   if (signin) extra.append(el('p', {textContent: 'Your repository is private. Paste a GitHub token that can read it:'}),
     el('p', {}, el('input', {id: 'token', type: 'password', autocomplete: 'off', placeholder: 'token, then Return',
       onkeydown: e => { if (e.key === 'Enter') saveToken(e.target.value); }})));
-  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), extra)];
+  const own = kindle.app ? el('p', {className: 'own', textContent: 'This app is ' + named(kindle.app) + '.'}) : null;
+  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), own, extra)];
 }
 function reviewPage() {
   return [...proposals.map(p => {

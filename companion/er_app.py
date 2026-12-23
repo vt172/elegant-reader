@@ -99,7 +99,7 @@ def fingerprint(path):
 
 # What an app update may replace: these files beside this one, and nothing else.
 FONTS = ("Regular.ttf", "Italic.ttf", "Medium.ttf")
-APP_FILES = ("er_app.py", "er_mtp.py", "er_meta.py", "check.py", "index.html", "icon.icns") + FONTS
+APP_FILES = ("er_app.py", "er_mtp.py", "er_meta.py", "check.py", "index.html", "icon.icns", "VERSION") + FONTS
 
 
 def safe_name(name):
@@ -192,6 +192,7 @@ class Companion:
                 "size": int(size) if size.isdigit() else 22,
                 "folder": self._load("sync.json").get("folder", ""),
                 "installed": self._text(f"{APP}/VERSION").strip(),
+                "app": self.app_version(),
                 "reader": bool(self.device.entry(f"{APP}/elegant-reader")),
                 "free": self.device.free(),
                 "backup": os.path.exists(os.path.join(HOME, "backup", "elegant-reader"))}
@@ -465,6 +466,12 @@ class Companion:
                 raise DeviceError("A downloaded file was damaged. Nothing was changed; try again.")
             files[path] = data
         return self._install(files)
+
+    def app_version(self):
+        for folder in (self.home_of_app, os.path.join(self.home_of_app, "..")):     # the app, or a checkout
+            with contextlib.suppress(OSError):
+                return _read(os.path.join(folder, "VERSION")).decode().strip()
+        return ""
 
     def app_is_behind(self, manifest):
         for name, digest in manifest.get("app", {}).items():

@@ -13,6 +13,7 @@ fi
 cp build/elegant-reader "$OUT/"
 cp VERSION "$OUT/"
 mkdir -p dist/documents && cp kindle/documents/elegant-reader.sh dist/documents/
+sed -i "s/^# Name: .*/# Name: Elegant Reader $(cat VERSION)/" dist/documents/elegant-reader.sh   # its name on the Kindle
 cp -r assets/fonts assets/hyph_en_US.dic assets/stock-lines.txt "$OUT/assets/"
 cp "$GCIDE_DIR/gcide.index" "$OUT/assets/"
 zcat "$GCIDE_DIR/gcide.dict.dz" > "$OUT/assets/gcide.dict"

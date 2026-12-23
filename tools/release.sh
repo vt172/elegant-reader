@@ -9,7 +9,7 @@ rm -rf release
 done
 mkdir -p release/app          # the Mac app updates itself from these
 cp companion/er_app.py companion/er_mtp.py companion/er_meta.py companion/check.py \
-   companion/index.html companion/icon.icns assets/fonts/*.ttf release/app/
+   companion/index.html companion/icon.icns assets/fonts/*.ttf VERSION release/app/
 python3 - "$(cat VERSION)" "$1" <<'PY'
 import hashlib, json, os, sys
 files = {}

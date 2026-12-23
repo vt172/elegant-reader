@@ -12,6 +12,7 @@ cp er_app.py er_mtp.py er_meta.py check.py index.html icon.icns "$app/Contents/R
 for f in Regular Italic Medium; do          # beside the script in a download, else in the checkout
     cp "$f.ttf" "$app/Contents/Resources/" 2>/dev/null || cp "../assets/fonts/$f.ttf" "$app/Contents/Resources/"
 done
+cp VERSION "$app/Contents/Resources/" 2>/dev/null || cp ../VERSION "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
