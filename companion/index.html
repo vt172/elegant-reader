@@ -40,7 +40,6 @@ input[type=file]{display:none}
     <h2>Books</h2>
     <ul id="books"></ul>
     <label class="drop" id="drop">Drop EPUB books or a folder here, or click to choose<input id="add" type="file" accept=".epub" multiple></label>
-    <p><label class="button">Add a folder<input id="addFolder" type="file" webkitdirectory></label></p>
     <h2>A folder to keep in step</h2>
     <p id="folder" class="soft"></p>
     <p><button id="chooseFolder">Choose folder</button> <button id="sync">Sync now</button></p>
@@ -239,7 +238,7 @@ async function filesIn(entry) {
     for (const e of some) found.push(...await filesIn(e));
   }
 }
-$('add').onchange = $('addFolder').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+$('add').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
 for (const type of ['dragover', 'drop']) window.addEventListener(type, e => {
   if (!e.dataTransfer.types.includes('Files')) return;
   e.preventDefault();
