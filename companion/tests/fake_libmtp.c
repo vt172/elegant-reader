@@ -35,7 +35,8 @@ LIBMTP_mtpdevice_t *LIBMTP_Open_Raw_Device_Uncached(LIBMTP_raw_device_t *r) { (v
 void LIBMTP_Release_Device(LIBMTP_mtpdevice_t *d) { (void)d; }
 int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *d, int const s) { (void)d; (void)s; return 0; }
 void LIBMTP_Clear_Errorstack(LIBMTP_mtpdevice_t *d) { (void)d; }
-void LIBMTP_destroy_file_t(LIBMTP_file_t *f) { free(f->filename); free(f); }
+/* scrub before freeing, as macOS does: anything still read from the entry afterwards is lost */
+void LIBMTP_destroy_file_t(LIBMTP_file_t *f) { free(f->filename); memset(f, 0, sizeof *f); free(f); }
 LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *d, uint32_t const st, uint32_t const parent) {
     (void)d;
     DIR *dir = st == storage.id ? opendir(path_of(parent)) : NULL;

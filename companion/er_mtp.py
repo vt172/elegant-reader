@@ -166,9 +166,10 @@ class MtpDevice(Base):
             f = node.contents
             out.append({"id": f.item_id, "name": C.string_at(f.filename).decode("utf-8", "replace"),
                         "dir": f.filetype == FOLDER, "size": f.filesize})
-            following = f.next
+            # take the address as a number now: f.next lives inside the entry we are about to free
+            following = C.cast(f.next, C.c_void_p).value
             self.L.LIBMTP_destroy_file_t(node)
-            node = following
+            node = C.cast(C.c_void_p(following), C.POINTER(_File))
         return out
 
     def _get(self, e, local):
