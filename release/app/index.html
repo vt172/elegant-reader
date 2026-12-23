@@ -337,7 +337,6 @@ function doublesPage() {
 }
 
 /* ---- sections ---- */
-const SHOWN = 3;                  // titles a section shows before "more"
 let inside = null;                // the section whose own page is open
 const enter = i => { inside = i; chosen.clear(); filing = false; message = ''; if (document.activeElement) document.activeElement.blur(); render(); scrollTo(0, 0); };
 function newSection() {
@@ -350,9 +349,7 @@ function sectionsPage() {
   inside = null;
   const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i),
     onkeydown: e => { if (e.key === 'Enter') enter(i); }},
-    el('div', {className: 'caps', textContent: s.name || 'unnamed'}), el('div', {className: 'under says', textContent: s.line}),
-    ...s.titles.slice(0, SHOWN).map(t => el('div', {className: 'title', textContent: shown(t)})),
-    s.titles.length > SHOWN ? el('div', {className: 'quiet', textContent: s.titles.length - SHOWN + ' more'}) : null));
+    el('div', {className: 'caps', textContent: s.name || 'unnamed'})));
   return [el('div', {className: 'sections'}, ...rows), rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
     button('new section', newSection, 'text')];
 }
