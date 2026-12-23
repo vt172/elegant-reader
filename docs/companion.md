@@ -34,3 +34,8 @@ folder and no longer is. Nothing changes until *Send to Kindle*; "keep" drops a 
 `sh companion/make_app.sh` builds *Elegant Reader.app* into Applications. Opening it shows the
 page in the browser; opening it again shows the same one. It quits from the *Quit* button, or
 by itself after 15 minutes with no page open. It uses the Mac's own Python and Homebrew's libmtp.
+
+The app looks at `release/` on the main branch when its page opens and offers *Update this app*
+when its own files differ. The repository is private, so it needs a GitHub token that can read
+it (paste it into the page once). Whoever can push to that branch decides what the app runs.
+A change to the launcher or to `Info.plist` still needs `make_app.sh`.

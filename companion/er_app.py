@@ -97,6 +97,10 @@ def fingerprint(path):
     return hashlib.sha256(repr(inside).encode()).hexdigest()
 
 
+# What an app update may replace: these files beside this one, and nothing else.
+APP_FILES = ("er_app.py", "er_mtp.py", "er_meta.py", "check.py", "index.html", "icon.icns")
+
+
 def safe_name(name):
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", os.path.basename(name)).strip().lstrip(".")
     stem, ext = os.path.splitext(name)
@@ -114,6 +118,8 @@ class Companion:
         self.from_folder = {}          # token -> fingerprint of a book staged by a sync
         self.gone = {}                 # Kindle path -> name, books a sync proposed to remove
         self.seen = time.monotonic()   # when a page last spoke to us
+        self.home_of_app = HERE        # where an app update is written
+        self.restart = False           # set once the app has updated itself
         os.makedirs(HOME, mode=0o700, exist_ok=True)
 
     # ---- small stores on this computer ----
@@ -453,6 +459,42 @@ class Companion:
             files[path] = data
         return self._install(files)
 
+    def app_is_behind(self, manifest):
+        for name, digest in manifest.get("app", {}).items():
+            if name in APP_FILES:
+                try:
+                    if hashlib.sha256(_read(os.path.join(self.home_of_app, name))).hexdigest() != digest:
+                        return True
+                except OSError:
+                    return True
+        return False
+
+    def update_app(self):
+        """Replaces the app's own files with the repository's. All are fetched, checked and
+        tried first, so a bad download leaves the app as it was."""
+        wanted = self.latest().get("app", {})
+        if not wanted or set(wanted) - set(APP_FILES):
+            raise DeviceError("That release has no app update this version understands.")
+        fresh = tempfile.mkdtemp(dir=self.tmp)
+        for name in APP_FILES:                      # start from what we have
+            with contextlib.suppress(OSError):
+                shutil.copyfile(os.path.join(self.home_of_app, name), os.path.join(fresh, name))
+        for name, digest in wanted.items():
+            data = self._fetch(f"app/{name}")
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise DeviceError("A downloaded file was damaged. Nothing was changed; try again.")
+            with open(os.path.join(fresh, name), "wb") as f:
+                f.write(data)
+        trial = subprocess.run([sys.executable, "-B", "-c", "import er_app"], cwd=fresh, capture_output=True)
+        if trial.returncode:
+            raise DeviceError("The new version does not start on this Mac. Nothing was changed.")
+        for name in wanted:
+            target = os.path.join(self.home_of_app, name)
+            shutil.copyfile(os.path.join(fresh, name), target + ".new")
+            os.replace(target + ".new", target)
+        self.restart = True
+        return {}
+
     def update_zip(self, data):
         self._need_device()
         try:
@@ -556,8 +598,11 @@ def make_server(companion, key, port=0):
                         out = companion.retitle(json.loads(body))
                     elif route == ("GET", "/api/latest"):
                         out = companion.latest()
+                        out["app_behind"] = companion.app_is_behind(out)
                     elif route == ("POST", "/api/update"):
                         out = companion.update()
+                    elif route == ("POST", "/api/update-app"):
+                        out = companion.update_app()
                     elif route == ("POST", "/api/update-zip"):
                         out = companion.update_zip(body)
                     elif route == ("POST", "/api/rollback"):
@@ -568,6 +613,8 @@ def make_server(companion, key, port=0):
                     else:
                         return self.reply(404, {"error": "not found"})
                 self.reply(200, out)
+                if companion.restart:           # answered first; main() then starts the new code
+                    threading.Thread(target=self.server.shutdown).start()
             except DeviceError as e:
                 self.reply(409, {"error": str(e)})
             except Exception as e:                    # show it in the page rather than hang
@@ -622,8 +669,11 @@ def main():
         if app:
             alert(str(e))
         sys.exit(str(e))
-    key = secrets.token_urlsafe(24)
-    server = make_server(companion, key)
+    # after an update the new code takes over the same address, so the open page carries on
+    again = os.environ.pop("ER_RESTART", "")
+    port, key = again.split(":", 1) if again else (0, secrets.token_urlsafe(24))
+    server = make_server(companion, key, int(port))
+    browser = browser and not again
     url = f"http://127.0.0.1:{server.server_address[1]}/#{key}"
     note = os.path.join(HOME, "running.json")
     if app:
@@ -644,6 +694,10 @@ def main():
                 os.remove(note)
         companion.device.close()
         shutil.rmtree(companion.tmp, ignore_errors=True)
+    if companion.restart:
+        os.environ["ER_RESTART"] = f"{server.server_address[1]}:{key}"
+        server.server_close()
+        os.execv(sys.executable, [sys.executable, "-B", os.path.join(HERE, "er_app.py")])
 
 
 if __name__ == "__main__":

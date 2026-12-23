@@ -65,6 +65,7 @@ input[type=file]{display:none}
     <p id="version" class="soft"></p>
     <button id="check">Check for updates</button>
     <button id="update" hidden>Install update</button>
+    <button id="updateApp" hidden>Update this app</button>
     <label class="button">Install from a zip<input id="zip" type="file" accept=".zip"></label>
     <button id="rollback" class="quiet" hidden>go back to the previous version</button>
     <p id="signin" hidden>Your repository is private. Paste a GitHub token that can read it:
@@ -269,7 +270,8 @@ $('check').onclick = () => working('Asking GitHub…', async () => {
     const m = await api('/api/latest');
     const fresh = !kindle || m.version !== kindle.installed;
     $('update').hidden = !fresh;
-    say(fresh ? 'Version ' + m.version + ' is ready. ' + (m.notes || '') : 'You have the latest version.');
+    $('updateApp').hidden = !m.app_behind;
+    say(fresh || m.app_behind ? 'Version ' + m.version + ' is ready. ' + (m.notes || '') : 'You have the latest version.');
   } catch (e) { $('signin').hidden = !e.message.includes('Sign in'); throw e; }
 });
 async function install(job) {
@@ -281,6 +283,23 @@ async function install(job) {
     say('Done. Unplug the Kindle and open Elegant Reader.');
   });
 }
+$('updateApp').onclick = () => {
+  if (dirty && !confirm('Updating restarts the app. Lose the changes not yet sent?')) return;
+  working('Updating the app…', async () => {
+    await api('/api/update-app', {});
+    dirty = false; say('Restarting…');
+    await new Promise(ok => setTimeout(ok, 1500));
+    for (let i = 0; i < 30; i++) {
+      try { await api('/api/progress'); return location.reload(); } catch (e) { await new Promise(ok => setTimeout(ok, 500)); }
+    }
+    say('It did not come back. Open Elegant Reader again.');
+  });
+};
+/* Look for a newer version once, quietly, when the page opens. */
+api('/api/latest').then(m => {
+  $('updateApp').hidden = !m.app_behind;
+  if (m.app_behind) say('A new version of this app is ready (' + m.version + ').');
+}, e => { if (e.message.includes('Sign in')) $('signin').hidden = false; });
 $('update').onclick = () => install(() => api('/api/update', {}));
 $('zip').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) install(() => api('/api/update-zip', f, true)); };
 $('rollback').onclick = () => install(() => api('/api/rollback', {}));

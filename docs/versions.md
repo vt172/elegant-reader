@@ -17,5 +17,6 @@ The name is part of `VERSION`.
 | 0.10 | Joyce | Keep the Kindle in step with a folder |
 | 0.11 | Kafka | Syncing large folders is much faster |
 | 0.12 | Lispector | An app for the Mac |
+| 0.13 | Montaigne | The app updates itself |
 
-Next: M.
+Next: N.

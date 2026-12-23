@@ -65,6 +65,27 @@ class Folder(unittest.TestCase):
                 z.writestr(n, d)
         return out.getvalue()
 
+    def test_the_app_updates_itself_all_or_nothing(self):
+        home = tempfile.mkdtemp(dir=TMP)
+        for n in er_app.APP_FILES:
+            shutil.copy(os.path.join(er_app.HERE, n), home)
+        self.app.home_of_app = home
+        def release(page, digest=None):
+            served = {"app/index.html": page}
+            manifest = {"version": "9", "files": {}, "app": {"index.html": digest or hashlib.sha256(page).hexdigest()}}
+            self.app._fetch = lambda p: json.dumps(manifest).encode() if p == "manifest.json" else served[p]
+            return manifest
+        before = open(os.path.join(home, "index.html"), "rb").read()
+        self.assertFalse(self.app.app_is_behind(release(before)))
+        release(b"new page", digest="0" * 64)
+        with self.assertRaises(er_mtp.DeviceError):
+            self.app.update_app()
+        self.assertEqual(open(os.path.join(home, "index.html"), "rb").read(), before)
+        self.assertTrue(self.app.app_is_behind(release(b"new page")))
+        self.app.update_app()
+        self.assertEqual(open(os.path.join(home, "index.html"), "rb").read(), b"new page")
+        self.assertTrue(self.app.restart)
+
     def test_update_and_rollback(self):
         self.app.update_zip(self.zip_of({"extensions/elegant-reader/elegant-reader": b"v2",
                                          "extensions/elegant-reader/VERSION": b"0.2\n",
