@@ -256,6 +256,29 @@ class Sync(unittest.TestCase):
             self.app.sync()
 
 
+class Protected(unittest.TestCase):
+    setUp, device, put = Folder.setUp, Folder.device, Folder.put
+    make = staticmethod(er_mtp.FolderDevice)
+
+    @staticmethod
+    def locked(*algorithms):
+        data = io.BytesIO(epub("T", "A"))
+        with zipfile.ZipFile(data, "a") as z:
+            z.writestr("META-INF/encryption.xml", "<e>" + "".join(
+                f'<d><EncryptionMethod Algorithm="{a}"/></d>' for a in algorithms) + "</e>")
+        return data.getvalue()
+
+    def test_only_books_that_cannot_open_are_listed(self):
+        aes = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
+        self.put("documents/drm.epub", self.locked(aes))
+        self.put("documents/mixed.epub", self.locked("http://www.idpf.org/2008/embedding", aes))
+        self.put("documents/fonts.epub", self.locked("http://ns.adobe.com/pdf/enc#RC"))
+        self.put("documents/broken.epub", b"not a zip")
+        self.assertEqual(sorted(self.app.protected()["paths"]), ["documents/drm.epub", "documents/mixed.epub"])
+        self.app.device.read = lambda *a: self.fail("read again")
+        self.assertEqual(len(self.app.protected()["paths"]), 2)
+
+
 class Series(unittest.TestCase):
     @staticmethod
     def found(**extra):

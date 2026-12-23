@@ -41,5 +41,7 @@ The name is part of `VERSION`.
 | 0.27 | Atwood | Long sections fold after five titles |
 
 | 0.28 | Brontë | Sections fold after three titles |
+| 0.29 | Cervantes | Copy-protected books are listed for removal |
+| 0.30 | Dante | A section opens as its own page |
 
-Next: C.
+Next: E.

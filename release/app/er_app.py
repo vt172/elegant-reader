@@ -102,6 +102,23 @@ FONTS = ("Regular.ttf", "Italic.ttf", "Medium.ttf")
 APP_FILES = ("er_app.py", "er_mtp.py", "er_meta.py", "check.py", "index.html", "icon.icns", "VERSION") + FONTS
 
 
+# Scrambled fonts are listed as "encryption" too, but such a book opens like any other.
+FONT_SCRAMBLING = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"}
+
+
+def is_protected(path):
+    """True if something other than a font is encrypted. A book that cannot be examined is not."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if "META-INF/encryption.xml" not in z.namelist():
+                return False
+            listed = ET.fromstring(z.read("META-INF/encryption.xml"))
+    except (zipfile.BadZipFile, ET.ParseError, OSError, KeyError, RuntimeError):
+        return False
+    return any(e.get("Algorithm") not in FONT_SCRAMBLING
+               for e in listed.iter() if e.tag.endswith("EncryptionMethod"))
+
+
 def safe_name(name):
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", os.path.basename(name)).strip().lstrip(".")
     stem, ext = os.path.splitext(name)
@@ -211,14 +228,36 @@ class Companion:
     def _stage_file(self, local, name, token):
         if not zipfile.is_zipfile(local):
             raise DeviceError(f"{name} is not a readable EPUB.")
-        with zipfile.ZipFile(local) as z:
-            if "META-INF/encryption.xml" in z.namelist() and b"EncryptedData" in z.read("META-INF/encryption.xml") \
-                    and b"idpf.org/2008/embedding" not in z.read("META-INF/encryption.xml"):
-                raise DeviceError(f"{name} is copy-protected, so the reader cannot open it.")
+        if is_protected(local):
+            raise DeviceError(f"{name} is copy-protected, so the reader cannot open it.")
         title, author = book_meta(local, name)
         self.staged[token] = (local, name)
         self.meta[token] = (title, author)
         return {"token": token, "title": title, "author": author, "file": name, "size": os.path.getsize(local)}
+
+    def protected(self):
+        """Paths of the copy-protected books on the Kindle. Each is read once, then remembered."""
+        self._need_device()
+        known, found, out = self._load("protected.json"), {}, []
+        try:
+            with self._batch():
+                books = list(self._books())
+                for i, (path, e) in enumerate(books):
+                    key = f"{path}:{e['size']}"
+                    if key not in known:
+                        self.progress = f"Checking your books: {i + 1} of {len(books)}"
+                        local = os.path.join(self.tmp, "check")
+                        if not self.device.read(path, local):
+                            continue
+                        known[key] = is_protected(local)
+                        os.remove(local)
+                    found[key] = known[key]
+                    if known[key]:
+                        out.append(path)
+        finally:
+            self.progress = ""
+            self._save("protected.json", {**known, **found})
+        return {"paths": out}
 
     def send(self, plan):
         self._need_device()
@@ -604,6 +643,8 @@ def make_server(companion, key, port=0):
                         out = companion.stage(query["name"][0], body)
                     elif route == ("POST", "/api/send"):
                         out = companion.send(json.loads(body))
+                    elif route == ("POST", "/api/protected"):
+                        out = companion.protected()
                     elif route == ("POST", "/api/duplicates"):
                         out = {"groups": er_meta.duplicates(json.loads(body)["books"])}
                     elif route == ("POST", "/api/folder"):

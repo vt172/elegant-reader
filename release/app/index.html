@@ -37,7 +37,9 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .caps{font-weight:500;font-size:20px;letter-spacing:.12em;text-transform:uppercase;overflow-wrap:anywhere}
 .under{font-size:19px;color:var(--soft);min-height:26px}
 .gone .caps{text-decoration:line-through;color:var(--soft)}
-.row,.title span{cursor:pointer}
+.row{cursor:pointer}
+.says{font-style:italic}
+.head{padding:4px 0 18px}
 .row.book{user-select:none;-webkit-user-select:none}
 .row.book.chosen{background:var(--pick)}
 footer #message button{font-style:italic;color:var(--ink);padding:0 8px}
@@ -69,7 +71,7 @@ input[type=file]{display:none}
 <script>
 const key = location.hash.slice(1), $ = id => document.getElementById(id);
 let kindle = null, staged = [], removed = new Set(), dirty = false, busy = false;
-let doubles = [], reviewing = false, separate = new Set(), tab = 'books', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
+let locked = [], sparing = new Set(), viewingLocked = false, doubles = [], reviewing = false, separate = new Set(), tab = 'books', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
 
 async function api(path, body, raw) {
   const r = await fetch(path, {method: body === undefined ? 'GET' : 'POST', headers: {'X-Key': key},
@@ -144,7 +146,7 @@ function footer() {
     .filter(Boolean).join(' ') || 'Changes waiting.';
   if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
     : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
-  const bar = tab === 'books' && kindle && !busy && !message && !reviewing ? selectionBar() : null;
+  const bar = kindle && !busy && !message && (tab === 'books' ? !reviewing && !viewingLocked : tab === 'sections' && inside !== null) ? selectionBar() : null;
   if (bar) $('message').replaceChildren(...bar.filter(Boolean));
   else $('message').textContent = text;
   $('send').hidden = !dirty || busy || !kindle || !!bar;
@@ -170,10 +172,11 @@ function bookRow(b) {
     onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(id, e.shiftKey); document.getElementById('b:' + id).focus(); } }},
     el('div', {className: 'caps', textContent: shown(b.title)}),
     el('div', {className: 'under', textContent: b.author + (b.token ? ' · new' : '') + (gone ? ' · to be removed' : '')}),
-    el('div', {className: 'where', textContent: (kindle.sections.find(s => s.titles.includes(b.title)) || {}).name || ''}));
+    el('div', {className: 'where', textContent: tab === 'sections' ? '' : (kindle.sections.find(s => s.titles.includes(b.title)) || {}).name || ''}));
 }
 function selectionBar() {
-  const picks = allBooks().filter(b => chosen.has(idOf(b))), titles = picks.map(b => b.title);
+  const here = tab === 'sections' ? kindle.sections[inside] : null;
+  const picks = listed.filter(b => chosen.has(idOf(b))), titles = picks.map(b => b.title);
   if (!picks.length) return null;
   const file = section => {
     for (const other of kindle.sections) other.titles = other.titles.filter(t => !titles.includes(t));
@@ -181,24 +184,26 @@ function selectionBar() {
   };
   if (filing) return [el('span', {textContent: 'File under '}),
     ...kindle.sections.filter(s => s.name).map(s => button(s.name, () => { file(s); chosen.clear(); filing = false; changed(); })),
-    button('a new section', () => { const s = {name: '', line: '', titles: []}; kindle.sections.push(s); file(s); chosen.clear(); filing = false; tab = 'sections'; changed(); }),
+    button('a new section', () => { const s = {name: '', line: '', titles: []}; kindle.sections.push(s); file(s); chosen.clear(); filing = false; tab = 'sections'; inside = kindle.sections.length - 1; changed(); }),
     button('cancel', () => { filing = false; render(); }, 'quiet')];
-  const staying = picks.filter(b => !removed.has(b.path));
+  const staying = picks.filter(b => !removed.has(b.path) && !String(b.path).startsWith('?'));
   return [el('span', {textContent: (picks.length === 1 ? 'One book' : words(picks.length) + ' books') + ' chosen.'}),
+    here ? button('take out', () => { here.titles = here.titles.filter(t => !titles.includes(t)); chosen.clear(); changed(); }) : null,
     button('file under…', () => { filing = true; render(); }),
     staying.length ? button('remove', () => {
       for (const b of staying) if (b.token) staged = staged.filter(x => x !== b); else removed.add(b.path);
       chosen.clear(); dirty = pending(); message = ''; render();
     }) : null,
-    staying.length < picks.length ? button('keep', () => {
+    picks.some(b => removed.has(b.path)) ? button('keep', () => {
       for (const b of picks) removed.delete(b.path);
       chosen.clear(); dirty = pending(); render();
     }) : null,
     button('clear', letGo, 'quiet')];
 }
 document.addEventListener('keydown', e => {
-  if (tab !== 'books' || e.target.matches('input')) return;
-  if (e.key === 'Escape') letGo();
+  const onList = tab === 'books' || (tab === 'sections' && inside !== null);
+  if (!onList || e.target.matches('input')) return;
+  if (e.key === 'Escape') chosen.size || tab === 'books' ? letGo() : enter(null);
   if (e.key === 'a' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); chosen = new Set(listed.map(idOf)); render(); }
 });
 
@@ -206,12 +211,36 @@ function booksPage() {
   const books = allBooks();
   const add = button(books.length ? 'add a book' : 'choose one', () => $('add').click(), 'text');
   if (!books.length) return [el('div', {className: 'empty', textContent: 'Drop a book or a folder anywhere.'}), add];
+  if (viewingLocked && lockedBooks().length) return lockedPage();
   if (reviewing && doubles.length) return doublesPage();
   const notice = doubles.length ? el('div', {className: 'notice'},
     count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once. ',
     link('have a look', () => { reviewing = true; render(); })) : null;
   listed = [...staged, ...[...kindle.books].sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}))];
-  return [notice, el('div', {}, ...listed.map(bookRow)), add];
+  const shut = lockedBooks().length;
+  const barred = shut ? el('div', {className: 'notice'}, count(shut, 'book') + (shut === 1 ? ' is' : ' are')
+    + ' copy-protected, so the reader cannot open ' + (shut === 1 ? 'it. ' : 'them. '),
+    link('have a look', () => { viewingLocked = true; render(); })) : null;
+  return [barred, notice, el('div', {}, ...listed.map(bookRow)), add];
+}
+
+/* ---- copy-protected books: listed, and removed only if you say so ---- */
+const lockedBooks = () => kindle ? kindle.books.filter(b => locked.includes(b.path) && !removed.has(b.path)) : [];
+function lockedPage() {
+  const books = lockedBooks(), going = books.filter(b => !sparing.has(b.path));
+  const flip = p => { sparing.has(p) ? sparing.delete(p) : sparing.add(p); render(); };
+  return [el('div', {className: 'notice', textContent: 'These cannot be opened. Click one to leave it. Removed books are deleted from the Kindle when you send, for good.'}),
+    ...books.map(b => el('div', {className: 'row book' + (sparing.has(b.path) ? '' : ' gone'), tabIndex: 0,
+      onclick: () => flip(b.path), onkeydown: e => { if (e.key === 'Enter') flip(b.path); }},
+      el('div', {className: 'caps', textContent: shown(b.title)}), el('div', {className: 'under', textContent: b.author}),
+      el('div', {className: 'where', textContent: sparing.has(b.path) ? 'leave' : 'remove'}))),
+    el('div', {}, going.length ? button('remove ' + (going.length === 1 ? 'this book' : 'these ' + going.length), () => {
+      for (const b of going) removed.add(b.path);
+      viewingLocked = false; dirty = pending(); message = ''; render();
+    }, 'text') : null, ' ', button('not now', () => { viewingLocked = false; render(); }, 'quiet'))];
+}
+async function findLocked() {
+  await working('Checking your books…', async () => { locked = (await api('/api/protected', {})).paths; message = ''; });
 }
 
 /* ---- the same book twice: the server guesses, you decide, nothing goes until you send ---- */
@@ -254,28 +283,35 @@ function doublesPage() {
 }
 
 /* ---- sections ---- */
-const SHOWN = 3, unfolded = new Set();       // titles a section shows before "more"
+const SHOWN = 3;                  // titles a section shows before "more"
+let inside = null;                // the section whose own page is open
+const enter = i => { inside = i; chosen.clear(); filing = false; message = ''; if (document.activeElement) document.activeElement.blur(); render(); scrollTo(0, 0); };
+function newSection() {
+  kindle.sections.push({name: '', line: '', titles: []});
+  edited = dirty = true;
+  enter(kindle.sections.length - 1);
+}
 function sectionsPage() {
-  const toggle = (id) => e => {
-    if (e.target.closest('button,input')) return;
-    e.stopPropagation();
-    open = open && open.section === id ? null : {section: id};
-    render();
-  };
-  const rows = kindle.sections.map((s, i) => {
-    const all = unfolded.has(s), titles = all ? s.titles : s.titles.slice(0, SHOWN);
-    const fold = s.titles.length > SHOWN ? button(all ? 'show fewer' : s.titles.length - SHOWN + ' more',
-      () => { all ? unfolded.delete(s) : unfolded.add(s); open = null; render(); }, 'quiet') : null;
-    const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls,
-      oninput: e => { s[prop] = e.target.value; touched(); }});
-    return el('div', {className: 'row', onclick: toggle(String(i))}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line'),
-      ...titles.map(t => el('div', {className: 'title'}, el('span', {textContent: shown(t), onclick: toggle(i + '/' + t)}),
-        open && open.section === i + '/' + t ? el('div', {}, button('take out', () => { open = null; s.titles = s.titles.filter(x => x !== t); changed(); })) : null)),
-      fold && el('div', {}, fold),
-      open && open.section === String(i) ? button('delete this section', () => { open = null; kindle.sections.splice(i, 1); changed(); }, 'quiet') : null);
-  });
+  if (inside !== null && kindle.sections[inside]) return sectionPage(kindle.sections[inside]);
+  inside = null;
+  const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i),
+    onkeydown: e => { if (e.key === 'Enter') enter(i); }},
+    el('div', {className: 'caps', textContent: s.name || 'unnamed'}), el('div', {className: 'under says', textContent: s.line}),
+    ...s.titles.slice(0, SHOWN).map(t => el('div', {className: 'title', textContent: shown(t)})),
+    s.titles.length > SHOWN ? el('div', {className: 'quiet', textContent: s.titles.length - SHOWN + ' more'}) : null));
   return [el('div', {className: 'sections'}, ...rows), rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
-    button('new section', () => { kindle.sections.push({name: '', line: '', titles: []}); changed(); }, 'text')];
+    button('new section', newSection, 'text')];
+}
+function sectionPage(s) {
+  const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls,
+    oninput: e => { s[prop] = e.target.value; touched(); }});
+  const byTitle = new Map(allBooks().map(b => [b.title, b]));
+  listed = s.titles.map(t => byTitle.get(t) || {title: t, author: 'not on the Kindle', path: '?' + t})
+    .sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}));
+  return [button('all sections', () => enter(null), 'quiet'),
+    el('div', {className: 'narrow head'}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line')),
+    listed.length ? el('div', {}, ...listed.map(bookRow)) : el('div', {className: 'empty', textContent: 'No books here yet. Choose some on the books page and file them under this section.'}),
+    button('delete this section', () => { kindle.sections.splice(inside, 1); inside = null; chosen.clear(); changed(); }, 'quiet text')];
 }
 
 /* ---- the Kindle, in sentences ---- */
@@ -326,7 +362,7 @@ function render() {
   if (document.activeElement && document.activeElement.matches('#page input') && !open) { footer(); return; }
   $('tabs').replaceChildren(...['books', 'sections', 'kindle'].map(name =>
     el('button', {textContent: name, className: tab === name ? 'on' : '', type: 'button',
-      onclick: () => { tab = name; open = null; filing = false; chosen.clear(); message = busy ? message : ''; document.activeElement.blur(); render(); }})));
+      onclick: () => { tab = name; open = null; inside = null; filing = false; chosen.clear(); message = busy ? message : ''; document.activeElement.blur(); render(); }})));
   const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
     : tab === 'books' ? booksPage() : tab === 'sections' ? sectionsPage() : kindlePage();
   $('page').replaceChildren(...page.filter(Boolean));
@@ -473,7 +509,7 @@ window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); })
 /* Look for a newer version once, quietly, when the page opens. */
 api('/api/latest').then(m => { latest = m; if (!busy) render(); }, e => { signin = e.message.includes('Sign in'); });
 (async function connect() {
-  try { await load(); message = ''; render(); findDoubles().catch(() => {}); }
+  try { await load(); message = ''; render(); findDoubles().catch(() => {}).then(findLocked); }
   catch (e) { render(); say(e.message); setTimeout(connect, 3000); }
 })();
 </script>
