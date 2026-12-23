@@ -38,4 +38,6 @@ The name is part of `VERSION`.
 
 | 0.26 | Zola | Choose several books at once |
 
-Next: a second round, from A.
+| 0.27 | Atwood | Long sections fold after five titles |
+
+Next: B.

@@ -254,6 +254,7 @@ function doublesPage() {
 }
 
 /* ---- sections ---- */
+const SHOWN = 5, unfolded = new Set();       // titles a section shows before "more"
 function sectionsPage() {
   const toggle = (id) => e => {
     if (e.target.closest('button,input')) return;
@@ -262,11 +263,15 @@ function sectionsPage() {
     render();
   };
   const rows = kindle.sections.map((s, i) => {
+    const all = unfolded.has(s), titles = all ? s.titles : s.titles.slice(0, SHOWN);
+    const fold = s.titles.length > SHOWN ? button(all ? 'show fewer' : s.titles.length - SHOWN + ' more',
+      () => { all ? unfolded.delete(s) : unfolded.add(s); open = null; render(); }, 'quiet') : null;
     const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls,
       oninput: e => { s[prop] = e.target.value; touched(); }});
     return el('div', {className: 'row', onclick: toggle(String(i))}, field('name', 'name it', 'caps'), field('line', 'give it a line', 'line'),
-      ...s.titles.map(t => el('div', {className: 'title'}, el('span', {textContent: shown(t), onclick: toggle(i + '/' + t)}),
+      ...titles.map(t => el('div', {className: 'title'}, el('span', {textContent: shown(t), onclick: toggle(i + '/' + t)}),
         open && open.section === i + '/' + t ? el('div', {}, button('take out', () => { open = null; s.titles = s.titles.filter(x => x !== t); changed(); })) : null)),
+      fold && el('div', {}, fold),
       open && open.section === String(i) ? button('delete this section', () => { open = null; kindle.sections.splice(i, 1); changed(); }, 'quiet') : null);
   });
   return [el('div', {className: 'sections'}, ...rows), rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
