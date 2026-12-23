@@ -198,21 +198,21 @@ static int gb(void) { return 14; }
 static int gc(void) { return 0; }
 static void test_shown(void) {
     OK(!strcmp(lib_shown("The Lord of the Rings, Book 2: The Two Towers"),
-           "LOR 2: The Two Towers"));
+           "LOR 02: The Two Towers"));
     OK(!strcmp(lib_shown("The Two Towers (The Lord of the Rings, Book 2)"),
-           "LOR 2: The Two Towers"));
+           "LOR 02: The Two Towers"));
     OK(!strcmp(lib_shown("In Search of Lost Time Vol. IV - Sodom and Gomorrah"),
-           "SLT IV: Sodom and Gomorrah"));
+           "SLT 04: Sodom and Gomorrah"));
     OK(!strcmp(lib_shown("A Song of Ice and Fire, Book 1: A Game of Thrones"),
-           "SIF 1: A Game of Thrones"));
+           "SIF 01: A Game of Thrones"));
     OK(!strcmp(lib_shown("Discworld #8 \342\200\223 Guards! Guards!"),
-           "DIS 8: Guards! Guards!"));
+           "DIS 08: Guards! Guards!"));
     OK(!strcmp(lib_shown("Dune, Volume 1. The Desert"),
-           "DUN 1: The Desert"));
+           "DUN 01: The Desert"));
     OK(!strcmp(lib_shown("Harry Potter, Book 3: Azkaban"),
-           "HPO 3: Azkaban"));
+           "HPO 03: Azkaban"));
     OK(!strcmp(lib_shown("Vol. 3: Alone"),
-           "Vol. 3: Alone"));
+           "Vol. 03: Alone"));
     OK(!strcmp(lib_shown("Henry IV, Part 1"),
            "Henry IV, Part 1"));
     OK(!strcmp(lib_shown("The Book of Job"),

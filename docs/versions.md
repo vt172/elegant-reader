@@ -31,5 +31,6 @@ The name is part of `VERSION`.
 | 0.19 | Sappho | Series books show their volume and own name |
 | 0.20 | Tolstoy | The volume number follows the name |
 | 0.21 | Undset | Series books: three letters and the number first |
+| 0.22 | Voltaire | Two-figure volume numbers, sorted as shown |
 
-Next: V.
+Next: W.

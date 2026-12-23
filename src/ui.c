@@ -608,17 +608,17 @@ static void highlight(Ui *u, int from, int to) {
 /* ---------------- library screens ---------------- */
 static int cmp_recent(const void *a, const void *b) {
     const LBook *x = *(LBook *const *)a, *y = *(LBook *const *)b;
-    return x->opened != y->opened ? (x->opened < y->opened ? 1 : -1) : strcasecmp(x->title, y->title);
+    return x->opened != y->opened ? (x->opened < y->opened ? 1 : -1) : strcasecmp(lib_shown(x->title), lib_shown(y->title));
 }
 static int cmp_title(const void *a, const void *b) {
-    return strcasecmp((*(LBook *const *)a)->title, (*(LBook *const *)b)->title);
+    return strcasecmp(lib_shown((*(LBook *const *)a)->title), lib_shown((*(LBook *const *)b)->title));
 }
 static const char *surname(const char *s) { const char *p = strrchr(s, ' '); return p ? p + 1 : s; }
 static int cmp_author(const void *a, const void *b) {
     const LBook *x = *(LBook *const *)a, *y = *(LBook *const *)b;
     int c = strcasecmp(surname(x->author), surname(y->author));
     if (!c) c = strcasecmp(x->author, y->author);
-    return c ? c : strcasecmp(x->title, y->title);
+    return c ? c : strcasecmp(lib_shown(x->title), lib_shown(y->title));
 }
 /* The books on the device, sorted. Caller frees. */
 static LBook **sorted(Ui *u, int (*cmp)(const void *, const void *), int *n) {

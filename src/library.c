@@ -264,10 +264,16 @@ const char *lib_shown(const char *title) {
             sub = q; len = (int)strlen(q);
         }
         if (len <= 0) continue;
-        char *out = held[next = (next + 1) % 64], n[8];
-        int k = 0;
-        for (; num + k < end && k < 7; k++) n[k] = (char)toupper((unsigned char)num[k]);
-        n[k] = 0;
+        /* two figures, roman ones too, so that 02 comes before 10 */
+        int number = 0, last = 0;
+        if (isdigit((unsigned char)*num)) number = atoi(num);
+        else for (const char *r = end; r-- > num;) {
+            int c = tolower((unsigned char)*r), v = c == 'i' ? 1 : c == 'v' ? 5 : c == 'x' ? 10 : 50;
+            number += v < last ? -v : v;
+            last = v;
+        }
+        char *out = held[next = (next + 1) % 64], n[16];
+        snprintf(n, sizeof n, "%02d", number);
         char three[16];
         initials(series, series_len, three);
         snprintf(out, sizeof held[0], "%s %s: %.*s", *three ? three : "Vol.", n, len, sub);

@@ -1,9 +1,9 @@
 {
- "version": "0.21 Undset",
- "notes": "Series books: three letters and the number first.",
+ "version": "0.22 Voltaire",
+ "notes": "Two-figure volume numbers, sorted as shown.",
  "files": {
   "documents/elegant-reader.sh": "6241ed2a22565c32d298219d9df2bb3ebe69e5ca105e42ff39e0be43b025d8e2",
-  "extensions/elegant-reader/VERSION": "948e85e0c53512794f34ee947e345293b911650d2ebcbda0dc9cc99a20bd32e7",
+  "extensions/elegant-reader/VERSION": "31642f749a3c922709922cd2c02b788821d4b797291b007ef0fbdd283ab4f93b",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "541a36a0afcb15d15c2b58452fdcd2e0e0069ecfb09c305ee9dd4b8a2f0e56be",
+  "extensions/elegant-reader/elegant-reader": "97ea9b205055300398335a005cfb67a13c25fc05e0819c23178ea772fcd09bd9",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
  },
@@ -26,6 +26,6 @@
   "er_meta.py": "04b57d7d1af89ab2a6588bd8079c06bf37a40eafb9c11d20ee0d2886e2b8a14b",
   "er_mtp.py": "d7b87149d02a69e1bff1682b46942a01ac1926cbc4efc354b1ce9b6a544b9c66",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "c8cc8420774c599c669f19bc78f88ff01de713ad061c18bce56be80811003488"
+  "index.html": "946c3d5efe1ead36551c01111c8eff209de46818533ac27351ce5ee1f4c95a43"
  }
 }
