@@ -236,6 +236,16 @@ class Sync(unittest.TestCase):
         self.source("kept.epub", "Kept")
         self.assertEqual(self.app.sync()["remove"], ["documents/old.epub"])
 
+    def test_a_removed_book_is_not_put_back_by_the_folder(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.source("twin.epub", "Twin")
+        self.app.set_folder(self.shelf)
+        self.app.send({"add": [b["token"] for b in self.app.sync()["add"]], "remove": []})
+        self.app.send({"add": [], "remove": ["documents/twin.epub"]})
+        self.assertEqual(self.app.sync()["add"], [])
+        self.source("twin.epub", "Twin, revised")
+        self.assertEqual(len(self.app.sync()["add"]), 1)
+
     def test_an_empty_or_missing_folder_removes_nothing(self):
         self.shelf = tempfile.mkdtemp(dir=TMP)
         self.app.set_folder(self.shelf)
@@ -244,6 +254,23 @@ class Sync(unittest.TestCase):
         os.rmdir(self.shelf)
         with self.assertRaises(er_mtp.DeviceError):
             self.app.sync()
+
+
+class Duplicates(unittest.TestCase):
+    @staticmethod
+    def groups(*books):
+        got = er_meta.duplicates([{"title": t, "author": a, "size": i} for i, (t, a) in enumerate(books)])
+        return [[b["size"] for b in g] for g in got]
+
+    def test_copies_of_one_book(self):
+        self.assertEqual(self.groups(("The Laws of Human Nature", "Robert Greene"),
+                                     ("Laws of human nature (Penguin)", "Greene, Robert"),
+                                     ("The Laws of Human Nature: A Guide", "R. Greene")), [[2, 1, 0]])
+
+    def test_different_books_stay_apart(self):
+        self.assertEqual(self.groups(("Dune: Messiah", "Frank Herbert"), ("Dune: Children", "Frank Herbert"),
+                                     ("History, Vol. 1", "A B"), ("History, Vol. 2", "A B"),
+                                     ("Poems", "John Keats"), ("Poems", "Emily Dickinson")), [])
 
 
 @unittest.skipUnless(os.environ.get("ER_LIBMTP"), "needs the stand-in libmtp")

@@ -141,3 +141,41 @@ def rewrite_epub(source, target, title, author):
     with zipfile.ZipFile(target) as z:
         if z.testzip():
             raise ValueError("the new file is damaged")
+
+
+# ---- the same book twice ----
+def _parts(title):
+    """(main title, subtitle, numbers): what two copies of one book have in common."""
+    t = re.sub(r"[\(\[][^\)\]\d]*[\)\]]", " ", title.casefold())     # "(Penguin Classics)", not "(Vol. 2)"
+    main, _, sub = t.partition(":")
+    clean = lambda s: " ".join(re.sub(r"[\W_]+", " ", s).split())
+    return re.sub(r"^(the|a|an) ", "", clean(main)), clean(sub), tuple(re.findall(r"\d+", t))
+
+
+def _same_author(a, b):
+    def names(s):
+        if s.count(",") == 1:                                   # "Bradshaw, John"
+            s = " ".join(reversed(s.split(",")))
+        return re.sub(r"[\W_]+", " ", s.casefold()).split()
+    x, y = names(a), names(b)
+    if not x or not y or "unknown" in x + y:
+        return True                                             # a nameless copy still matches by title
+    return x[-1] == y[-1] and x[0][0] == y[0][0]                # "J. Bradshaw" is "John Bradshaw"
+
+
+def same_book(a, b):
+    (m, s, n), (m2, s2, n2) = _parts(a["title"]), _parts(b["title"])
+    return bool(m) and m == m2 and n == n2 and (s == s2 or not s or not s2) and _same_author(a["author"], b["author"])
+
+
+def duplicates(books):
+    """Groups of books that seem to be one book; the copy to keep (the largest file) comes first."""
+    groups = []
+    for book in books:
+        for group in groups:
+            if all(same_book(book, other) for other in group):
+                group.append(book)
+                break
+        else:
+            groups.append([book])
+    return [sorted(g, key=lambda b: -b.get("size", 0)) for g in groups if len(g) > 1]
