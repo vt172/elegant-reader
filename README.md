@@ -1,1 +1,46 @@
-# elegant-reader
+# Elegant Reader
+
+A small EPUB reader for a jailbroken Kindle (11th generation, 2024). A book, not an app.
+The design is in [docs/design.md](docs/design.md).
+
+## Try it on a computer
+Open `elegant-reader-simulator.html` in a current browser. It is the same code as the
+Kindle program, compiled to WebAssembly. Build it with `make web`.
+
+## Put it on the Kindle
+Requires the jailbreak and KUAL. Keep KOReader installed as a fallback.
+
+1. Unzip `elegant-reader.zip` and copy the `extensions` folder to the Kindle's drive,
+   merging it with the one already there.
+2. Put EPUB books anywhere under `documents`.
+3. Eject, open KUAL, choose **Elegant Reader**. "close" in the library returns you.
+
+If the screen stops responding, hold the power button until the Kindle restarts.
+The log is `elegant-reader/log.txt` on the Kindle's drive.
+
+## Customising, from your computer
+In the Kindle's `elegant-reader` folder:
+
+- `sections.txt`: `# Name | line`, then one book title per line.
+- `authors.txt`: `Author Name | line`
+- `size.txt`: text size, 18 to 30 (22 is the default).
+- `highlights.txt` is written by the reader.
+
+## Building
+Ubuntu 24.04:
+
+    apt-get install gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf emscripten dict-gcide \
+        libfreetype-dev libharfbuzz-dev zlib1g-dev pkg-config
+    mkdir ../deps && (cd ../deps && apt-get source zlib freetype harfbuzz)
+    git clone https://github.com/NiLuJe/FBInk ../niluje/fbink
+
+    make test      # unit and screen-walk tests, with memory checks
+    make package   # dist/elegant-reader.zip
+    make web       # dist-web/elegant-reader-simulator.html
+
+## Licences
+The Kindle program links [FBInk](https://github.com/NiLuJe/FBInk) (GPL-3.0-or-later), so
+a distributed build falls under the GPL. EB Garamond is under the OFL
+(`assets/fonts/OFL.txt`). FreeType (FTL) and HarfBuzz (MIT) are linked in. The
+dictionary is GCIDE (GPL), and hyphenation patterns come from `hyphen-en-us`.
+Packages include the dictionary; the repository does not.

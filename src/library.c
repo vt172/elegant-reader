@@ -1,0 +1,164 @@
+#include "library.h"
+#include "epub.h"
+#include <dirent.h>
+#include <sys/stat.h>
+
+static char *chomp(char *s) { s[strcspn(s, "\r\n")] = 0; return s; }
+
+static void load_stock(Library *l, const char *dir) {
+    char path[1024], line[512];
+    snprintf(path, sizeof path, "%s/stock-lines.txt", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    int stage = -1, n = 0;
+    while (fgets(line, sizeof line, f)) {
+        chomp(line);
+        if (line[0] == '#') { stage++; n = 0; }
+        else if (line[0] && stage >= 0 && stage < STAGES && n < LINES_PER_STAGE) l->stock[stage][n++] = xstrdup(line);
+    }
+    fclose(f);
+}
+/* sections.txt: "# Name | line" followed by one title per line */
+static void load_sections(Library *l, const char *dir) {
+    char path[1024], line[512];
+    snprintf(path, sizeof path, "%s/sections.txt", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        chomp(line);
+        if (!strncmp(line, "# ", 2)) {
+            Section s = {0};
+            char *bar = strstr(line, " | ");
+            s.line = xstrdup(bar ? bar + 3 : "");
+            if (bar) *bar = 0;
+            s.name = xstrdup(line + 2);
+            PUSH(l->sections, s);
+        } else if (line[0] && line[0] != ';' && l->sections.n)
+            PUSH(l->sections.d[l->sections.n - 1].titles, xstrdup(line));
+    }
+    fclose(f);
+}
+/* authors.txt: "Name | line" */
+static void load_authors(Library *l, const char *dir) {
+    char path[1024], line[512];
+    snprintf(path, sizeof path, "%s/authors.txt", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f) && l->n_authors < 128) {
+        chomp(line);
+        char *bar = strstr(line, " | ");
+        if (!bar || line[0] == ';') continue;
+        *bar = 0;
+        l->authors[l->n_authors].name = xstrdup(line);
+        l->authors[l->n_authors++].line = xstrdup(bar + 3);
+    }
+    fclose(f);
+}
+const char *lib_author_line(const Library *l, const char *author) {
+    for (int i = 0; i < l->n_authors; i++) if (!strcmp(l->authors[i].name, author)) return l->authors[i].line;
+    return NULL;
+}
+
+static char *field(char **p) {
+    char *s = *p, *t = strchr(s, '\t');
+    if (t) { *t = 0; *p = t + 1; } else *p = s + strlen(s);
+    return s;
+}
+static void load_state(Library *l) {
+    FILE *f = fopen(l->state_path, "r");
+    if (!f) return;
+    static char line[4096];
+    while (fgets(line, sizeof line, f)) {
+        chomp(line);
+        char *p = line, *kind = field(&p);
+        if (!strcmp(kind, "stats")) { l->words_read = atof(field(&p)); l->seconds_read = atof(field(&p)); l->next_deal = atoi(field(&p)); }
+        else if (!strcmp(kind, "book")) {
+            LBook b = {0};
+            b.path = xstrdup(field(&p)); b.title = xstrdup(field(&p)); b.author = xstrdup(field(&p));
+            b.chapter = atoi(field(&p)); b.para = atoi(field(&p)); b.off = atoi(field(&p));
+            b.page = atoi(field(&p)); b.pages = atoi(field(&p));
+            b.finishes = atoi(field(&p)); b.deal = atoi(field(&p)); b.opened = atol(field(&p));
+            b.quote = xstrdup(field(&p));
+            PUSH(l->books, b);
+        }
+    }
+    fclose(f);
+}
+void lib_save(const Library *l) {
+    char tmp[1100];
+    snprintf(tmp, sizeof tmp, "%s.new", l->state_path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "stats\t%.0f\t%.0f\t%d\n", l->words_read, l->seconds_read, l->next_deal);
+    for (int i = 0; i < l->books.n; i++) {
+        const LBook *b = &l->books.d[i];
+        fprintf(f, "book\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%ld\t%s\n", b->path, b->title, b->author,
+                b->chapter, b->para, b->off, b->page, b->pages, b->finishes, b->deal, b->opened, b->quote);
+    }
+    bool ok = !ferror(f);
+    ok = !fclose(f) && ok;
+    if (ok) rename(tmp, l->state_path);   /* never leave a half-written state file */
+}
+void lib_open(Library *l, const char *data_dir, const char *asset_dir) {
+    memset(l, 0, sizeof *l);
+    mkdir(data_dir, 0755);
+    snprintf(l->state_path, sizeof l->state_path, "%s/state.tsv", data_dir);
+    load_stock(l, asset_dir);
+    load_sections(l, data_dir);
+    load_authors(l, data_dir);
+    load_state(l);
+}
+static void one_line(char *s) { for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' '; }
+
+static void scan(Library *l, const char *dir, int depth) {
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(path, &st)) continue;
+        if (S_ISDIR(st.st_mode)) { if (depth < 4) scan(l, path, depth + 1); continue; }
+        size_t n = strlen(path);
+        if (n < 5 || strcasecmp(path + n - 5, ".epub")) continue;
+        int i = 0;
+        while (i < l->books.n && strcmp(l->books.d[i].path, path)) i++;
+        if (i < l->books.n) { l->books.d[i].present = true; continue; }
+        Book *bk = epub_open(path, true);
+        if (!bk) continue;
+        LBook b = {0};
+        b.path = xstrdup(path); b.title = xstrdup(bk->title); b.author = xstrdup(bk->author);
+        one_line(b.title); one_line(b.author);
+        b.quote = xstrdup(""); b.present = true; b.deal = l->next_deal++;
+        PUSH(l->books, b);
+        epub_free(bk);
+    }
+    closedir(d);
+}
+void lib_scan(Library *l, const char *dir) { scan(l, dir, 0); }
+
+Stage lib_stage(const LBook *b, long now) {
+    if (!b->opened || b->pages <= 0) return ST_NOT_STARTED;
+    if (b->page >= b->pages) return b->finishes >= 2 ? ST_AGAIN : ST_FINISHED;
+    if (now - b->opened > 30L * 86400) return ST_ASIDE;
+    int pct = b->page * 100 / b->pages;
+    return pct < 20 ? ST_BEGUN : pct < 45 ? ST_THIRD : pct <= 75 ? ST_HALF : ST_NEARLY;
+}
+const char *lib_status(const LBook *b, long now) {
+    static const char *w[] = {"not started", "just begun", "a third read", "half read", "nearly done",
+                              "finished", "read twice", "set aside"};
+    return w[lib_stage(b, now)];
+}
+/* Each book is dealt one line per stage; 7 is coprime to 25, so no two of 25 books share one. */
+const char *lib_line(const Library *l, const LBook *b, long now) {
+    Stage s = lib_stage(b, now);
+    const char *t = l->stock[s][(b->deal * 7 + (int)s * 3) % LINES_PER_STAGE];
+    return t ? t : "";
+}
+int lib_wpm(const Library *l) {
+    if (l->seconds_read < 300) return 230;
+    int w = (int)(l->words_read * 60 / l->seconds_read);
+    return w < 80 ? 80 : w > 700 ? 700 : w;
+}

@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Writes a few small EPUB files for the tests and the simulator."""
+import sys, zipfile, os
+
+T1 = ("Aside from those more obvious considerations touching Moby Dick, which could not but occasionally awaken in any man\u2019s soul some alarm, there was another thought, or rather vague, nameless horror concerning him, which at times by its intensity completely overpowered all the rest; and yet so mystical and well nigh ineffable was it, that I almost despair of putting it in a comprehensible form.")
+T2 = ("It was the whiteness of the whale that above all things appalled me. But how can I hope to explain myself here; and yet, in some dim, random way, explain myself I must, else all these chapters might be naught.")
+T3 = ("Though in many natural objects, whiteness refiningly enhances beauty, as if imparting some special virtue of its own, as in marbles, japonicas, and pearls; and though various nations have in some way recognised a certain royal preeminence in this hue; even the barbaric, grand old kings of Pegu placing the title \u201cLord of the White Elephants\u201d above all their other magniloquent ascriptions of dominion.")
+T4 = ("And of all these things the Albino whale was the symbol. Wonder ye then at the <i>fiery hunt</i>?")
+
+def book(path, title, author, chapters, nav=True, one_file=False):
+    z = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED)
+    z.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
+    files, points = [], []
+    if one_file:
+        body = "".join(f'<h2 id="c{i}">{t}</h2>' + "".join(f"<p>{p}</p>" for p in ps) for i, (t, ps) in enumerate(chapters))
+        files.append(("all.xhtml", body))
+        points = [(t, f"all.xhtml#c{i}") for i, (t, ps) in enumerate(chapters)]
+    else:
+        for i, (t, ps) in enumerate(chapters):
+            files.append((f"c{i}.xhtml", f"<h2>{t}</h2>" + "".join(f"<p>{p}</p>" for p in ps)))
+            points.append((t, f"c{i}.xhtml"))
+    items = "".join(f'<item id="f{i}" href="{n}" media-type="application/xhtml+xml"/>' for i, (n, _) in enumerate(files))
+    refs = "".join(f'<itemref idref="f{i}"/>' for i in range(len(files)))
+    if nav:
+        items += '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
+        z.writestr("OEBPS/toc.ncx", '<?xml version="1.0"?><ncx><navMap>' + "".join(f'<navPoint><navLabel><text>{t}</text></navLabel><content src="{h}"/></navPoint>' for t, h in points) + "</navMap></ncx>")
+    z.writestr("OEBPS/content.opf", f'<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator></metadata><manifest>{items}</manifest><spine toc="ncx">{refs}</spine></package>')
+    for n, body in files:
+        z.writestr("OEBPS/" + n, f'<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>{body}</body></html>')
+    z.close()
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    body = [T1, T2, T3] * 4 + [T4]
+    chapters = [(f"CHAPTER {n}. {name}", body) for n, name in
+                [(41, "Moby Dick"), (42, "The Whiteness of the Whale"), (43, "Hark!"), (44, "The Chart")]]
+    book(f"{out}/moby.epub", "Moby-Dick", "Herman Melville", chapters)
+    book(f"{out}/emma.epub", "Emma", "Jane Austen", [("Chapter I", [T2, T3] * 6)], one_file=True)
+    book(f"{out}/persuasion.epub", "Persuasion", "Jane Austen", [("One", [T3, T1] * 4), ("Two", [T2] * 8)], one_file=True)
+    book(f"{out}/frankenstein.epub", "Frankenstein", "Mary Shelley", [("Letter 1", [T1] * 5)], nav=False)
+
+main(sys.argv[1])

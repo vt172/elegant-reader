@@ -1,0 +1,185 @@
+#include "epub.h"
+#include "layout.h"
+#include "hyph.h"
+#include "library.h"
+#include "dict.h"
+#include "ui.h"
+#include <assert.h>
+#include <sys/stat.h>
+
+static int checks;
+#define OK(x) do { checks++; if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
+
+static char books[512], data[512];
+static const char *book(const char *n) { static char p[600]; snprintf(p, sizeof p, "%s/%s", books, n); return p; }
+
+static void test_epub(void) {
+    Book *b = epub_open(book("moby.epub"), false);
+    OK(b && !strcmp(b->title, "Moby-Dick") && !strcmp(b->author, "Herman Melville"));
+    OK(b->chapters.n == 4);
+    OK(!strcmp(b->chapters.d[1].title, "CHAPTER 42. The Whiteness of the Whale"));
+    OK(b->chapters.d[1].paras.n == 13);                       /* heading is not body text */
+    OK(!strncmp(b->chapters.d[1].paras.d[0], "Aside from those", 16));
+    OK(strstr(b->chapters.d[1].paras.d[12], "\x01" "fiery hunt" "\x02"));
+    epub_free(b);
+    b = epub_open(book("persuasion.epub"), false);            /* two chapters inside one file */
+    OK(b && b->chapters.n == 2 && !strcmp(b->chapters.d[1].title, "Two") && b->chapters.d[1].paras.n == 8);
+    epub_free(b);
+    b = epub_open(book("frankenstein.epub"), false);          /* no table of contents */
+    OK(b && b->chapters.n == 1 && !strcmp(b->chapters.d[0].title, "Letter 1"));
+    epub_free(b);
+    OK(!epub_open("/nonexistent.epub", false));
+    FILE *f = fopen(book("../broken.epub"), "w"); fputs("not a zip file", f); fclose(f);
+    OK(!epub_open(book("../broken.epub"), false));
+}
+static void test_hyphenation(void) {
+    bool can[64];
+    hyph_word("intensity", 9, can);
+    OK(can[2] && !can[1] && !can[8]);                         /* in-tensity, never one letter */
+    hyph_word("the", 3, can);
+    OK(!can[1] && !can[2]);
+}
+/* Every letter of the chapter appears exactly once, in order, inside the column. */
+static void check_layout(const Chapter *ch, const Style *st) {
+    Layout l;
+    layout_chapter(ch, st, &l);
+    Str want = {0}, got = {0};
+    for (int i = 0; i < ch->paras.n; i++)
+        for (const char *p = ch->paras.d[i]; *p; p++) if ((unsigned char)*p > 2 && *p != ' ') str_add(&want, p, 1);
+    str_add(&got, l.drop, strlen(l.drop));
+    for (int i = 0; i < l.runs.n; i++) {
+        Run r = l.runs.d[i];
+        str_add(&got, ch->paras.d[r.para] + r.start, r.len);
+        OK(r.x >= 0 && r.x + r.w <= st->width + 2);
+    }
+    OK(want.n == got.n && !memcmp(want.d, got.d, want.n));
+    int lines = 0;
+    for (int i = 0; i < l.pages.n; i++) {
+        OK(l.pages.d[i].first == lines);
+        OK(l.pages.d[i].count <= (i ? st->lines : st->first_lines));
+        lines += l.pages.d[i].count;
+    }
+    OK(lines == l.lines.n);
+    free(want.d); free(got.d);
+    layout_free(&l);
+}
+static void test_layout(void) {
+    Book *b = epub_open(book("moby.epub"), false);
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    check_layout(&b->chapters.d[0], &st);
+    Layout l;
+    layout_chapter(&b->chapters.d[0], &st, &l);
+    OK(!strcmp(l.drop, "A"));
+    OK(layout_find(&l, 0, 0) == 0);
+    Run r = l.runs.d[l.lines.d[l.pages.d[2].first].first];
+    OK(layout_find(&l, r.para, r.start) == 2);                /* a saved place comes back */
+    layout_free(&l);
+    epub_free(b);
+    char longword[400];
+    memset(longword, 'w', sizeof longword - 1); longword[sizeof longword - 1] = 0;
+    Chapter odd = {0};
+    char *paras[] = {longword, "\xE2\x80\x9C" "Quoted openings keep their first letter large when the paragraph is long enough to wrap around it, as this one surely is by now." };
+    odd.paras.d = paras; odd.paras.n = 2;
+    Layout o;
+    layout_chapter(&odd, &st, &o);                            /* must not loop or crash */
+    OK(o.lines.n >= 2);
+    layout_free(&o);
+}
+static void test_library(void) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
+    Library *l = xcalloc(sizeof *l);
+    lib_open(l, data, "assets");
+    lib_scan(l, books);
+    OK(l->books.n == 4);
+    for (int s = 0; s < STAGES; s++) for (int i = 0; i < LINES_PER_STAGE; i++) OK(l->stock[s][i]);
+    for (int i = 0; i < 4; i++) for (int j = 0; j < i; j++)
+        OK(strcmp(lib_line(l, &l->books.d[i], 0), lib_line(l, &l->books.d[j], 0)));
+    LBook *b = &l->books.d[0];
+    OK(lib_stage(b, 1000) == ST_NOT_STARTED);
+    b->opened = 1000; b->pages = 100; b->page = 10;
+    OK(lib_stage(b, 1000) == ST_BEGUN);
+    b->page = 60; OK(lib_stage(b, 1000) == ST_HALF);
+    OK(lib_stage(b, 1000 + 31L * 86400) == ST_ASIDE);
+    b->page = 100; b->finishes = 1; OK(lib_stage(b, 1000) == ST_FINISHED);
+    char *line = xstrdup(lib_line(l, b, 1000)), *title = xstrdup(b->title);
+    lib_save(l);
+    Library *m = xcalloc(sizeof *m);
+    lib_open(m, data, "assets");
+    lib_scan(m, books);
+    OK(m->books.n == 4 && !strcmp(m->books.d[0].title, title) && m->books.d[0].page == 100);
+    OK(!strcmp(lib_line(m, &m->books.d[0], 1000), line));     /* lines are saved with the book */
+}
+static void test_dictionary(void) {
+    Entry e = dict_lookup("build/dict", "Appalled");
+    if (!e.text) { puts("note: no dictionary in build/dict, skipping"); return; }
+    OK(!strcmp(e.word, "appall") || !strcmp(e.word, "appal") || !strcmp(e.word, "appalled"));
+    free(e.word); free(e.text);
+    e = dict_lookup("build/dict", "appall");   /* no pronunciation, etymology or quotations */
+    OK(e.text && !strchr(e.text, '\\') && !strchr(e.text, '[') && !strstr(e.text, "Wyatt"));
+    OK(strstr(e.text, "\x01" "verb") && strstr(e.text, "To make pale; to blanch."));
+    free(e.word); free(e.text);
+    e = dict_lookup("build/dict", "the");
+    OK(e.text && !strstr(e.text, "before a vowel") && strstr(e.text, "A word placed before nouns"));
+    free(e.word); free(e.text);
+    e = dict_lookup("build/dict", "qqqzzzz");
+    OK(!e.text);
+}
+static int wifi, air, light = 12;
+static int gw(void) { return wifi; } static void sw(int v) { wifi = v; }
+static int ga(void) { return air; } static void sa(int v) { air = v; }
+static int gl(void) { return light; } static void sl(int v) { light = v; }
+static void tap(Ui *u, Canvas *c, float x, float y) {
+    ui_event(u, (Event){E_TAP, (int)(x * 2), (int)(y * 2), (int)(x * 2), (int)(y * 2)});
+    ui_draw(u, c);
+}
+/* Walk every screen, including an empty shelf, under the memory checker. */
+static void test_ui(const char *assets) {
+    Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl}, c.w, c.h};
+    char path[600];
+    snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
+    Ui *u = ui_new(&cfg);
+    ui_draw(u, &c);
+    tap(u, &c, 180, 670); tap(u, &c, 210, 130); tap(u, &c, 310, 130); tap(u, &c, 420, 130);
+    ui_free(u);
+    cfg.books_dir = books;
+    u = ui_new(&cfg);
+    ui_draw(u, &c);
+    tap(u, &c, 268, 100);                                     /* open the first book */
+    for (int i = 0; i < 80; i++) tap(u, &c, 400, 400);        /* past the last page */
+    for (int i = 0; i < 80; i++) tap(u, &c, 50, 400);         /* and back past the first */
+    ui_event(u, (Event){E_HOLD, 400, 800, 400, 800}); ui_draw(u, &c);
+    tap(u, &c, 60, 30);
+    tap(u, &c, 268, 30); tap(u, &c, 268, 30); tap(u, &c, 268, 668);   /* menu, contents, search */
+    tap(u, &c, 40, 530); tap(u, &c, 200, 700); tap(u, &c, 440, 700);  /* type q, search */
+    tap(u, &c, 60, 40);                                       /* back to library */
+    tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
+    tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
+    tap(u, &c, 440, 140); OK(air == 0);
+    tap(u, &c, 395, 140); OK(air == 1);
+    ui_event(u, (Event){E_SWIPE, 952, 842, 536, 842}); OK(light == 24);
+    ui_event(u, (Event){E_SLEEP, 0, 0, 0, 0}); ui_draw(u, &c);
+    ui_event(u, (Event){E_WAKE, 0, 0, 0, 0}); ui_draw(u, &c);
+    tap(u, &c, 268, 60);
+    ui_free(u);
+    free(c.px);
+}
+int main(int argc, char **argv) {
+    assert(argc == 4);
+    snprintf(books, sizeof books, "%s", argv[2]);
+    snprintf(data, sizeof data, "%s", argv[3]);
+    mkdir(data, 0755);
+    char fonts[600];
+    snprintf(fonts, sizeof fonts, "%s/fonts", argv[1]);
+    OK(!text_init(fonts));
+    OK(!hyph_load("assets/hyph_en_US.dic"));
+    test_epub();
+    test_hyphenation();
+    test_layout();
+    test_library();
+    test_dictionary();
+    test_ui(argv[1]);
+    printf("all %d checks passed\n", checks);
+    return 0;
+}

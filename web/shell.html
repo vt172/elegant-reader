@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elegant Reader simulator</title>
+<style>
+  body{margin:0;background:#d9d7d2;font:16px/1.4 Georgia,serif;color:#222;display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start;padding:20px}
+  #kindle{background:#222;border-radius:26px;padding:26px 24px 44px}
+  canvas{display:block;width:min(536px,calc((100vh - 120px)*0.7403),calc(100vw - 90px));aspect-ratio:1072/1448;background:#fff;touch-action:none;cursor:pointer;user-select:none}
+  aside{max-width:260px}
+  button,label.btn{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:10px 14px;font:inherit;text-align:left;background:#fff;border:1px solid #888;border-radius:8px;cursor:pointer}
+  input[type=file]{display:none}
+  #status{font-style:italic;min-height:3em}
+  dt{font-weight:bold;margin-top:8px} dd{margin:0}
+</style>
+</head>
+<body>
+<div id="kindle"><canvas id="screen" width="1072" height="1448" aria-label="Kindle screen"></canvas></div>
+<aside>
+  <label class="btn">Add your EPUB books<input id="add" type="file" accept=".epub" multiple></label>
+  <button id="power">Sleep / wake (power button)</button>
+  <label class="btn"><input id="flash" type="checkbox" checked> Show e-ink flashes</label>
+  <button id="reset">Start over</button>
+  <p id="status">Loading…</p>
+  <dl>
+    <dt>Turn the page</dt><dd>Click the right side, or drag sideways. Left quarter goes back.</dd>
+    <dt>Menu</dt><dd>Click near the top of a page.</dd>
+    <dt>Dictionary</dt><dd>Press a word, wait half a second, let go.</dd>
+    <dt>Highlight</dt><dd>Press a word, wait, drag to another, let go. It is saved, with nothing shown on screen.</dd>
+    <dt>Brightness</dt><dd>Drag up or down along the left edge.</dd>
+  </dl>
+</aside>
+<script>
+const canvas = document.getElementById('screen'), ctx = canvas.getContext('2d');
+const status = document.getElementById('status');
+const TAP = 0, SWIPE = 1, HOLD = 2, DRAG = 3, DRAG_END = 4, SLEEP = 5, WAKE = 6;
+let ready = false, asleep = false;
+
+function paint(refresh) {
+  const W = 1072, H = 1448, at = Module._sim_pixels(), dark = Module._sim_dark();
+  const src = HEAPU8.subarray(at, at + W * H), img = ctx.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) {
+    const v = dark ? 255 - src[i] : src[i];
+    img.data[4*i] = img.data[4*i+1] = img.data[4*i+2] = v; img.data[4*i+3] = 255;
+  }
+  const show = () => ctx.putImageData(img, 0, 0);
+  if (refresh === 3 && document.getElementById('flash').checked) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); setTimeout(show, 90);
+  } else show();
+  canvas.style.filter = 'brightness(' + (0.55 + 0.45 * Math.min(1, Module._sim_light() / 12)) + ')';
+}
+function save() { FS.syncfs(false, () => {}); }
+function send(type, p, p0) {
+  if (!ready) return;
+  const r = Module._sim_event(type, p.x, p.y, p0.x, p0.y);
+  if (Module._sim_quit()) { status.textContent = 'You closed the reader. Reload the page to open it again.'; ready = false; ctx.clearRect(0, 0, 1072, 1448); save(); return; }
+  if (r) { paint(r); save(); }
+}
+const point = e => { const b = canvas.getBoundingClientRect();
+  return {x: Math.round((e.clientX - b.left) * 1072 / b.width), y: Math.round((e.clientY - b.top) * 1448 / b.height)}; };
+let start = null, moved = false, t0 = 0, tMoved = 0;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId); start = point(e); moved = false; t0 = Date.now();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!start) return;
+  const p = point(e);
+  if (!moved && (Math.abs(p.x - start.x) > 54 || Math.abs(p.y - start.y) > 54)) { moved = true; tMoved = Date.now(); }
+  if (moved) send(DRAG, p, start);
+});
+canvas.addEventListener('pointerup', e => {
+  if (!start) return;
+  const p = point(e), held = (moved ? tMoved : Date.now()) - t0 > 450, s = start;
+  start = null;
+  send(held ? HOLD : moved ? SWIPE : TAP, p, s);
+  if (moved && !held) send(DRAG_END, p, s);
+});
+document.getElementById('power').onclick = () => { asleep = !asleep; send(asleep ? SLEEP : WAKE, {x:0,y:0}, {x:0,y:0}); };
+document.getElementById('add').onchange = async e => {
+  let n = 0;
+  for (const f of e.target.files) {
+    FS.writeFile('/books/' + f.name.replace(/[\t\n\/]/g, ' '), new Uint8Array(await f.arrayBuffer())); n++;
+  }
+  Module._sim_start(); ready = true; asleep = false; paint(3); save();
+  status.textContent = 'Added ' + n + (n === 1 ? ' book.' : ' books.') + ' Look under “All books”.';
+};
+document.getElementById('reset').onclick = () => {
+  if (!confirm('Remove the books you added and your reading positions from this simulator?')) return;
+  for (const dir of ['/books', '/data']) for (const f of FS.readdir(dir)) if (f !== '.' && f !== '..') FS.unlink(dir + '/' + f);
+  FS.syncfs(false, () => location.reload());
+};
+
+var Module = {
+  preRun: [() => {
+    FS.mkdir('/books'); FS.mkdir('/data');
+    try { FS.mount(IDBFS, {}, '/books'); FS.mount(IDBFS, {}, '/data'); } catch (err) {}
+  }],
+  onRuntimeInitialized: () => {
+    FS.syncfs(true, async () => {
+      if (FS.readdir('/books').length <= 2)
+        for (const f of FS.readdir('/samples')) if (f.endsWith('.epub')) FS.writeFile('/books/' + f, FS.readFile('/samples/' + f));
+      if (!FS.analyzePath('/data/sections.txt').exists) FS.writeFile('/data/sections.txt', FS.readFile('/samples/sections.txt'));
+      let note = 'The sample books repeat a few paragraphs. Add your own to try it properly.';
+      try {
+        const dz = new Blob([FS.readFile('/assets/gcide.dict.dz')]).stream().pipeThrough(new DecompressionStream('gzip'));
+        FS.writeFile('/assets/gcide.dict', new Uint8Array(await new Response(dz).arrayBuffer()));
+        FS.unlink('/assets/gcide.dict.dz');
+      } catch (err) { note += ' The dictionary needs a newer browser.'; }
+      if (!Module._sim_start()) { status.textContent = 'The reader could not start.'; return; }
+      ready = true; paint(1); save();
+      status.textContent = note;
+    });
+  }
+};
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
