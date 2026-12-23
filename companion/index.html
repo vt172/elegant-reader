@@ -349,7 +349,8 @@ function sectionsPage() {
   inside = null;
   const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i),
     onkeydown: e => { if (e.key === 'Enter') enter(i); }},
-    el('div', {className: 'caps', textContent: s.name || 'unnamed'})));
+    el('div', {className: 'caps', textContent: s.name || 'unnamed'}),
+    el('div', {className: 'under says', textContent: s.line})));
   return [el('div', {className: 'sections'}, ...rows), rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
     button('new section', newSection, 'text')];
 }

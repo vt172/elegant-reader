@@ -54,5 +54,6 @@ The name is part of `VERSION`.
 | 0.39 | Milton | The app's sections page is the names alone |
 | 0.40 | Nabokov | Updates no longer run into GitHub's hourly limit |
 | 0.41 | Orwell | An update takes every file from one and the same release |
+| 0.42 | Proust | Each section shows its line under its name |
 
-Next: P.
+Next: Q.

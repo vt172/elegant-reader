@@ -1,9 +1,9 @@
 {
- "version": "0.41 Orwell",
- "notes": "An update takes every file from one and the same release.",
+ "version": "0.42 Proust",
+ "notes": "Each section shows its line under its name.",
  "files": {
-  "documents/elegant-reader.sh": "416afe20fe446c1ff6414da05973539493c02ce20011360165f7aab11a044fe0",
-  "extensions/elegant-reader/VERSION": "5bc57553cb9d59f02344ab855f704a814548bc12c2301a87d2cc5890fc74e868",
+  "documents/elegant-reader.sh": "6caac5bbdccf471d288454696e305d7f5b3d868d31189c6af0996be17400e521",
+  "extensions/elegant-reader/VERSION": "5c1570f80986bcc3cee428a24b1a346a9668816d9ff4296d5e8884cd84dd2ca4",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -21,12 +21,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "5bc57553cb9d59f02344ab855f704a814548bc12c2301a87d2cc5890fc74e868",
+  "VERSION": "5c1570f80986bcc3cee428a24b1a346a9668816d9ff4296d5e8884cd84dd2ca4",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "87effaaa7687f5e38bc60c6581eb6f129ee8627c444c948ec373ea24096f3883",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
   "er_mtp.py": "d7b87149d02a69e1bff1682b46942a01ac1926cbc4efc354b1ce9b6a544b9c66",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "d7b4f4ef9a3faaaa13f38dfb8e70b2bbd52a4a9fa42685851b083bf1ff265439"
+  "index.html": "0c22d4827a59c0097d14d8f645b6e17ed132ee7624886cdabad56b992f49c906"
  }
 }
