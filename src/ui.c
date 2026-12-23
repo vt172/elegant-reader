@@ -5,17 +5,19 @@
 #include "layout.h"
 #include "dict.h"
 #include "hyph.h"
+#include "search.h"
 #include <time.h>
 
 #define INK 0x11
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_SLEEP } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
-    A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME
+    A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
+    A_SEARCH_BOOK, A_PASSAGE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -31,6 +33,10 @@ struct Ui {
     VEC(Button) buttons;
     bool quit, dark, dragging;
     char query[64];
+    bool in_book;                          /* the search is for words in the open book */
+    Hits hits;
+    VEC(int) hit_pages;                    /* the book page of each hit */
+    int passage_page;
     /* the open book */
     int cur;                               /* index in lib.books, -1 none */
     Book *book;
@@ -274,6 +280,22 @@ static Refresh turn(Ui *u, int dir) {
     return u->lay_chapter != ch ? R_FULL : R_PAGE;
 }
 
+static void find_passages(Ui *u) {
+    int ch = u->lay_chapter, page = u->page;
+    book_search(u->book, u->query, &u->hits);
+    u->hit_pages.n = 0;
+    int before = 0, c = 0;
+    for (int i = 0; i < u->hits.n; i++) {
+        Hit h = u->hits.d[i];
+        while (c < h.ch) before += u->chapter_pages.d[c++];
+        load_layout(u, h.ch);
+        PUSH(u->hit_pages, before + layout_find(&u->lay, h.para, h.off) + 1);
+    }
+    load_layout(u, ch);
+    u->page = page;
+    u->passage_page = 0;
+}
+
 /* ---------------- reading screens ---------------- */
 static void draw_runs(Ui *u, int first_line, int count, float top) {
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
@@ -433,7 +455,7 @@ static void draw_contents(Ui *u) {
         start += u->chapter_pages.d[i];
     }
     T(u, 0, 668, 536, F_REGULAR, 28, 32, CENTER, 0, "search");
-    btn(u, 178, 660, 180, 56, A_SEARCH, 0);
+    btn(u, 178, 660, 180, 56, A_SEARCH_BOOK, 0);
     if (pages > 1) {
         char s[48];
         snprintf(s, sizeof s, "%d of %d", u->contents_page + 1, pages);
@@ -827,7 +849,10 @@ static void draw_all(Ui *u) {
 
 static const char *KEYS[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
 static void draw_search(Ui *u) {
-    header(u);
+    if (u->in_book) {
+        T(u, 48, 18, 120, F_REGULAR, 24, 44, LEFT, 0, "Contents");
+        btn(u, 30, 0, 160, 66, A_CONTENTS, 0);
+    } else header(u);
     float w = u->query[0] ? T(u, 56, 84, 424, F_ITALIC, 64, 80, LEFT, 0, u->query) : 0;
     box(u, 56 + w + 4, 100, 2, 52, INK);
     box(u, 56, 174, 424, 1, INK);
@@ -872,6 +897,104 @@ static void draw_found(Ui *u) {
     if (pages > 1) { of_pages(u, u->found_page, pages, 678); btn(u, 150, 664, 236, 60, A_MORE, 0); }
     free(v);
 }
+/* A chapter's name over its lines, then each line with the word in the middle. */
+static void chapter_label(Ui *u, int ch, char *out, size_t max) {
+    char num[16], name[256], line[300]; const char *rest;
+    split_title(u->book->chapters.d[ch].title, num, sizeof num, &rest);
+    if (*rest) snprintf(name, sizeof name, "%s", rest);
+    else snprintf(name, sizeof name, "Part %s", number_word(ch + 1));
+    snprintf(line, sizeof line, "%s", name);
+    upper(out, max, line);
+}
+/* The words next to a match, cut at word boundaries to fit `room`. dir < 0 is what comes before. */
+static void beside(Ui *u, const char *s, int from, int dir, float room, char *out, size_t max) {
+    int len = strlen(s), a = from, b = from;
+    out[0] = 0;
+    for (;;) {
+        int na = a, nb = b;
+        if (dir < 0) {
+            if (!a) break;
+            na = a - 1;
+            while (na > 0 && s[na - 1] != ' ') na--;
+        } else {
+            if (b >= len) break;
+            nb = b + 1;
+            while (nb < len && s[nb] != ' ') nb++;
+        }
+        char t[256];
+        if (nb - na >= (int)sizeof t || nb - na >= (int)max) break;
+        snprintf(t, sizeof t, "%.*s", nb - na, s + na);
+        const char *v = t;
+        while (*v == ' ') v++;
+        if (tw(u, F_REGULAR, 22, v, 0) > room) break;
+        snprintf(out, max, "%s", v);
+        a = na; b = nb;
+    }
+}
+/* Screens of passages: draws screen `page` and returns how many there are. */
+static int passage_screens(Ui *u, int page, bool draw, int *after) {
+    int screen = 0, chapter = -1, left_after = 0;
+    float y = 170;
+    for (int i = 0; i < u->hits.n; i++) {
+        Hit h = u->hits.d[i];
+        float need = 46 + (h.ch != chapter ? 40 : 0);
+        if (y + need > 662) { screen++; y = 170; chapter = -1; need = 86; }
+        bool label = h.ch != chapter;
+        chapter = h.ch;
+        if (screen > page) left_after++;
+        if (draw && screen == page) {
+            if (label) {
+                char name[300];
+                chapter_label(u, h.ch, name, sizeof name);
+                T(u, 0, y + 10, 536, F_REGULAR, 17, 24, CENTER, .14f, fit(u, F_REGULAR, 17, .14f, name, 440));
+            }
+            float top = y + (label ? 40 : 0);
+            char *s = para_plain(u->book->chapters.d[h.ch].paras.d[h.para], NULL);
+            char word[128], before[256], after_text[256], pg[16];
+            snprintf(word, sizeof word, "%.*s", h.len, s + h.at);
+            float ww = tw(u, F_ITALIC, 25, word, 0);
+            if (ww > 200) ww = 200;
+            float l = 268 - ww / 2, r = 268 + ww / 2;
+            const char *next = s + h.at + h.len;
+            float gap = *next == ' ' ? 6 : 0;            /* punctuation stays against its word */
+            beside(u, s, h.at, -1, l - 6 - 16, before, sizeof before);
+            beside(u, s, h.at + h.len + (*next == ' '), 1, 480 - r - gap, after_text, sizeof after_text);
+            T(u, 16, top + 8, l - 6 - 16, F_REGULAR, 22, 30, RIGHT, 0, before);
+            T(u, l, top + 6, ww, F_ITALIC, 25, 34, CENTER, 0, fit(u, F_ITALIC, 25, 0, word, 200));
+            T(u, r + gap, top + 8, 480 - r - gap, F_REGULAR, 22, 30, LEFT, 0, after_text);
+            snprintf(pg, sizeof pg, "%d", u->hit_pages.d[i]);
+            T(u, 484, top + 11, 44, F_REGULAR, 19, 24, RIGHT, 0, pg);
+            btn(u, 0, top, 536, 46, A_PASSAGE, i);
+            free(s);
+        }
+        y += need;
+    }
+    if (after) *after = left_after;
+    return screen + 1;
+}
+static void draw_passages(Ui *u) {
+    T(u, 48, 18, 120, F_REGULAR, 24, 44, LEFT, 0, "Search");
+    btn(u, 30, 0, 160, 66, A_SEARCH_BOOK, 0);
+    T(u, 0, 60, 536, F_ITALIC, 48, 56, CENTER, 0, fit(u, F_ITALIC, 48, 0, u->query, 440));
+    if (!u->hits.n) {
+        T(u, 0, 198, 536, F_ITALIC, 24, 38, CENTER, 0, "Not in this book.");
+        return;
+    }
+    char count[64];
+    if (u->hits.n == 1) snprintf(count, sizeof count, "one place in this book");
+    else snprintf(count, sizeof count, "%s places in this book", number_word(u->hits.n));
+    T(u, 0, 122, 536, F_ITALIC, 22, 28, CENTER, 0, count);
+    int pages = passage_screens(u, 0, false, NULL), left = 0;
+    clamp_page(&u->passage_page, pages);
+    passage_screens(u, u->passage_page, true, &left);
+    if (pages > 1) {
+        char more[48];
+        if (left) snprintf(more, sizeof more, "%d more", left);
+        else snprintf(more, sizeof more, "back to the first");
+        T(u, 0, 674, 536, F_ITALIC, 22, 28, CENTER, 0, more);
+        btn(u, 150, 664, 236, 56, A_MORE, 0);
+    }
+}
 static void draw_sleep(Ui *u) {
     int n; LBook **v = sorted(u, cmp_recent, &n);
     LBook *b = current(u) ? current(u) : n ? v[0] : NULL;
@@ -903,6 +1026,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_ALL: draw_all(u); break;
     case S_SEARCH: draw_search(u); break;
     case S_FOUND: draw_found(u); break;
+    case S_PASSAGES: draw_passages(u); break;
     case S_READ: draw_page(u, true); break;
     case S_MENU: draw_menu(u); break;
     case S_CONTENTS: draw_contents(u); break;
@@ -919,14 +1043,24 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_HOME: clock_page(u, false); return go(u, S_HOME);
     case A_ALL: u->view = V_RECENT; u->view_page = 0; return go(u, S_ALL);
     case A_VIEW: u->view = (View)arg; u->view_page = 0; return go(u, S_ALL);
-    case A_SEARCH: u->query[0] = 0; u->found_page = 0; return go(u, S_SEARCH);
+    case A_SEARCH: u->query[0] = 0; u->found_page = 0; u->in_book = false; return go(u, S_SEARCH);
+    case A_SEARCH_BOOK: u->query[0] = 0; u->in_book = true; return go(u, S_SEARCH);
+    case A_PASSAGE: {
+        Hit h = u->hits.d[arg];
+        load_layout(u, h.ch); u->page = layout_find(&u->lay, h.para, h.off);
+        u->chapter_seconds = 0; u->page_shown = time(NULL);
+        u->screen = S_READ; remember(u); return R_FULL;
+    }
     case A_KEY: {
         size_t n = strlen(u->query);
         if (n < 20 && (arg != ' ' || (n && u->query[n - 1] != ' '))) { u->query[n] = arg; u->query[n + 1] = 0; }
         return R_FAST;
     }
     case A_DELETE: { size_t n = strlen(u->query); if (n) u->query[n - 1] = 0; return R_FAST; }
-    case A_GO: if (!u->query[0]) return R_NONE; u->found_page = 0; return go(u, S_FOUND);
+    case A_GO:
+        if (!u->query[0]) return R_NONE;
+        if (u->in_book) { find_passages(u); return go(u, S_PASSAGES); }
+        u->found_page = 0; return go(u, S_FOUND);
     case A_OPEN: return open_book(u, arg) ? R_FULL : R_NONE;
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
@@ -940,6 +1074,7 @@ static Refresh act(Ui *u, Action a, int arg) {
         if (u->screen == S_CONTENTS) u->contents_page = (u->contents_page + 1) % ((u->book->chapters.n + PER_CONTENTS - 1) / PER_CONTENTS);
         else if (u->screen == S_DICT) u->dict_page = (u->dict_page + 1) % u->dict_pages;
         else if (u->screen == S_FOUND) u->found_page++;
+        else if (u->screen == S_PASSAGES) u->passage_page = (u->passage_page + 1) % passage_screens(u, 0, false, NULL);
         else u->view_page++;
         return R_PAGE;
     case A_WIFI: d->set_wifi(arg); return R_PAGE;
@@ -999,6 +1134,7 @@ Refresh ui_event(Ui *u, Event e) {
             if (u->screen == S_CONTENTS) { u->contents_page += dir; return R_PAGE; }
             if (u->screen == S_ALL) { u->view_page += dir; return R_PAGE; }
             if (u->screen == S_FOUND) { u->found_page += dir; return R_PAGE; }
+            if (u->screen == S_PASSAGES) { u->passage_page += dir; return R_PAGE; }
             if (u->screen == S_DICT) {
                 int p = u->dict_page + dir;
                 if (p < 0 || p >= u->dict_pages) return R_NONE;
@@ -1063,6 +1199,7 @@ bool ui_dark(const Ui *u) { return u->dark; }
 void ui_free(Ui *u) {
     if (!u) return;
     lib_save(&u->lib);
+    free(u->hits.d); free(u->hit_pages.d);
     epub_free(u->book);
     layout_free(&u->lay);
     free(u);

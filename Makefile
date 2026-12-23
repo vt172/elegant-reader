@@ -1,7 +1,7 @@
 # Host simulator and tests:  make sim test
 # Kindle binary and package: make kindle package   (needs FBInk, see README)
 FBINK ?= ../niluje/fbink
-CORE = src/gfx.c src/text.c src/hyph.c src/zip.c src/epub.c src/layout.c src/library.c src/dict.c src/ui.c
+CORE = src/gfx.c src/text.c src/hyph.c src/zip.c src/epub.c src/layout.c src/library.c src/dict.c src/search.c src/ui.c
 CFLAGS = -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -Isrc
 
 HOST_PKG = freetype2 harfbuzz zlib

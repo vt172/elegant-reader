@@ -62,7 +62,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
 - "Close" in the library returns to the normal Kindle screen.
 
 ## Not included
-PDF, comics, copy-protected books, store, sync, searching the words inside books,
+PDF, comics, copy-protected books, store, sync, searching the words inside every book at once,
 themes other than dark mode.
 
 ## How it is built (my calls)
@@ -73,7 +73,8 @@ themes other than dark mode.
 - Page numbers come from our own layout, so they differ from printed editions.
 - The dictionary is GCIDE, the GNU dictionary (not yet downloaded or tried).
 - Sections are a plain text file on the Kindle that you edit from your computer.
-- "search" in Contents opens the library search.
+- "search" in Contents looks for words in the open book: each place on one line, the word in
+  the middle and its page at the end, under its chapter's name. Tap a line to go there.
 - KOReader stays installed as your fallback. Code goes in a new private repository.
 
 ## Risks, all unverified

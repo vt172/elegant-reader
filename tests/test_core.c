@@ -4,6 +4,7 @@
 #include "library.h"
 #include "dict.h"
 #include "ui.h"
+#include "search.h"
 #include <assert.h>
 #include <sys/stat.h>
 
@@ -146,6 +147,25 @@ static void tap(Ui *u, Canvas *c, float x, float y) {
     ui_event(u, (Event){E_TAP, (int)(x * 2), (int)(y * 2), (int)(x * 2), (int)(y * 2)});
     ui_draw(u, c);
 }
+static void test_search(void) {
+    Book *b = xcalloc(sizeof *b);
+    Chapter c = {xstrdup("One"), {0}};
+    PUSH(c.paras, xstrdup("The law\xe2\x80\x94" "an \x01outlaw\x02 said\xe2\x80\x94has Laws of its own."));
+    PUSH(c.paras, xstrdup("\x04" "Lawful, \x01the law\x02!"));
+    PUSH(b->chapters, c);
+    Hits h = {0};
+    book_search(b, "law", &h);
+    OK(h.n == 4);
+    OK(h.d[0].len == 3 && h.d[1].len == 4 && h.d[2].len == 6 && h.d[3].para == 1);
+    OK(!strncmp(b->chapters.d[0].paras.d[h.d[1].para] + h.d[1].off, "Laws", 4));
+    OK(!strncmp(b->chapters.d[0].paras.d[1] + h.d[3].off, "law", 3));
+    book_search(b, "the law ", &h);
+    OK(h.n == 2);
+    book_search(b, "zebra", &h);
+    OK(h.n == 0);
+    free(h.d);
+    epub_free(b);
+}
 static void test_changed(void) {
     static uint8_t a[40 * 30], b[40 * 30];
     Rect r;
@@ -179,7 +199,12 @@ static void test_ui(const char *assets) {
     tap(u, &c, 60, 30);
     tap(u, &c, 268, 30); tap(u, &c, 268, 30); tap(u, &c, 268, 668);   /* menu, contents, search */
     tap(u, &c, 40, 530); tap(u, &c, 200, 700); tap(u, &c, 440, 700);  /* type q, search */
-    tap(u, &c, 60, 40);                                       /* back to library */
+    tap(u, &c, 60, 40);                                       /* back to search, within the book */
+    tap(u, &c, 242, 537); tap(u, &c, 440, 700);               /* a letter with places: any passage, then more, then open one */
+    tap(u, &c, 268, 690); tap(u, &c, 268, 236);
+    tap(u, &c, 268, 30); tap(u, &c, 268, 30); tap(u, &c, 268, 668);   /* menu, contents, search */
+    tap(u, &c, 60, 40); tap(u, &c, 268, 60);                  /* contents, back to the page */
+    tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
     tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
     tap(u, &c, 440, 140); OK(air == 0);
@@ -206,6 +231,7 @@ int main(int argc, char **argv) {
     test_layout();
     test_library();
     test_dictionary();
+    test_search();
     test_changed();
     test_ui(argv[1]);
     printf("all %d checks passed\n", checks);

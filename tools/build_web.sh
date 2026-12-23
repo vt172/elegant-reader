@@ -9,7 +9,7 @@ cp "$GCIDE_DIR/gcide.index" "$GCIDE_DIR/gcide.dict.dz" $W/assets/
 cp build/test-books/*.epub web/sections.txt $W/samples/
 build() {   # $1 output, $2 WASM setting
 emcc -O2 -std=gnu11 -Isrc -Ibuild/libs-web/inc -Ibuild/libs-web/inc/harfbuzz \
-    src/gfx.c src/text.c src/hyph.c src/zip.c src/epub.c src/layout.c src/library.c src/dict.c src/ui.c src/main_web.c \
+    src/gfx.c src/text.c src/hyph.c src/zip.c src/epub.c src/layout.c src/library.c src/dict.c src/search.c src/ui.c src/main_web.c \
     build/libs-web/lib.a -o "$1" -sWASM=$2 \
     -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sTOTAL_STACK=1048576 -sFORCE_FILESYSTEM=1 -lidbfs.js \
     -sEXPORTED_RUNTIME_METHODS=FS --embed-file $W/assets@/assets --embed-file $W/samples@/samples
