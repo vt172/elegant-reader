@@ -18,5 +18,6 @@ The name is part of `VERSION`.
 | 0.11 | Kafka | Syncing large folders is much faster |
 | 0.12 | Lispector | An app for the Mac |
 | 0.13 | Montaigne | The app updates itself |
+| 0.14 | Nabokov | The Mac app has its own window |
 
-Next: N.
+Next: O.

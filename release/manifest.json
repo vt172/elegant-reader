@@ -1,9 +1,9 @@
 {
- "version": "0.13 Montaigne",
- "notes": "The app updates itself.",
+ "version": "0.14 Nabokov",
+ "notes": "The Mac app has its own window.",
  "files": {
   "documents/elegant-reader.sh": "6241ed2a22565c32d298219d9df2bb3ebe69e5ca105e42ff39e0be43b025d8e2",
-  "extensions/elegant-reader/VERSION": "1a36907b273c1305c88adba16db32de952eff8bd1dfd6e0c17ca287615176975",
+  "extensions/elegant-reader/VERSION": "0a7c4f36c8999f3f6cf8b7abd2be4f334872cd5a6abe1894fc569012b122dbaa",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",

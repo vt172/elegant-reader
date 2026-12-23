@@ -18,19 +18,11 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>elegant-reader</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
-# The launcher starts the server and leaves: every double-click then runs it again,
-# and a server that is already up is simply shown.
-cat > "$app/Contents/MacOS/elegant-reader" <<'RUN'
-#!/bin/sh
-cd "$(dirname "$0")/../Resources" || exit 1
-lib=/opt/homebrew/lib/libmtp.dylib
-[ -e "$lib" ] || lib=/usr/local/lib/libmtp.dylib
-mkdir -p -m 700 "$HOME/.elegant-reader"
-ER_APP=1 ER_LIBMTP="$lib" nohup /usr/bin/python3 -B er_app.py >"$HOME/.elegant-reader/app.log" 2>&1 &
-RUN
-chmod +x "$app/Contents/MacOS/elegant-reader"
+# The window itself. Needs Apple's compiler: xcode-select --install
+swiftc -O -o "$app/Contents/MacOS/elegant-reader" app.swift
 touch "$app"
 echo "$app"
