@@ -1,9 +1,9 @@
 {
- "version": "0.5",
- "notes": "Quiet page turns, typed letters show on Search.",
+ "version": "0.6",
+ "notes": "Only what changes is redrawn.",
  "files": {
   "documents/elegant-reader.sh": "6241ed2a22565c32d298219d9df2bb3ebe69e5ca105e42ff39e0be43b025d8e2",
-  "extensions/elegant-reader/VERSION": "8d5c1b5a87c51f970807fc0c2057b3ab3aaf11638ab667dc5956edc8f5bcf138",
+  "extensions/elegant-reader/VERSION": "aad816ea07062223f75fb606f5c0d42dfaa51388c7f56625c3109025bb90112f",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "995277a7067d8930c05bf1a75f95ee14ae81556f3506fbc2fe122e36212b32ac",
+  "extensions/elegant-reader/elegant-reader": "0dc3058b9a1e2c4cc26449ab86010eb20d024a186ad5ca7cca17812e00271918",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
  }

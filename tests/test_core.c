@@ -146,6 +146,17 @@ static void tap(Ui *u, Canvas *c, float x, float y) {
     ui_event(u, (Event){E_TAP, (int)(x * 2), (int)(y * 2), (int)(x * 2), (int)(y * 2)});
     ui_draw(u, c);
 }
+static void test_changed(void) {
+    static uint8_t a[40 * 30], b[40 * 30];
+    Rect r;
+    OK(!gfx_changed(a, b, 40, 30, &r));
+    b[9 * 40 + 11] = 1; b[17 * 40 + 25] = 1;
+    OK(gfx_changed(a, b, 40, 30, &r));
+    OK(r.x == 8 && r.y == 8 && r.w == 24 && r.h == 16);
+    b[29 * 40 + 39] = 1;                       /* the far corner stays inside the screen */
+    OK(gfx_changed(a, b, 40, 30, &r));
+    OK(r.x + r.w == 40 && r.y + r.h == 30);
+}
 /* Walk every screen, including an empty shelf, under the memory checker. */
 static int gb(void) { return 14; }
 static int gc(void) { return 0; }
@@ -195,6 +206,7 @@ int main(int argc, char **argv) {
     test_layout();
     test_library();
     test_dictionary();
+    test_changed();
     test_ui(argv[1]);
     printf("all %d checks passed\n", checks);
     return 0;

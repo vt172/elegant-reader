@@ -97,12 +97,21 @@ static bool present(Ui *u, Canvas *c, Refresh r) {
     ui_draw(u, c);
     if (ui_dark(u)) for (int i = 0; i < c->w * c->h; i++) c->px[i] = 255 - c->px[i];
     fbcfg.no_refresh = false;
-    /* This chip wants its quiet text refresh (REAGL) sent as a "full" update, as KOReader does: it does not
-       flash. Sent as partial it flashed on every page. Typing uses the same one, because the quicker
-       black-and-white mode left the typed letters unseen. A real flash is GC16, once per new chapter. */
-    fbcfg.is_flashing = true;
-    fbcfg.wfm_mode = r == R_FULL ? WFM_GC16 : WFM_REAGL;
-    int rc = fbink_print_raw_data(fbfd, c->px, c->w, c->h, (size_t)c->w * c->h, 0, 0, &fbcfg);
+    /* Ordinary changes never blink: only the part that differs is sent, as a partial update. The
+       black-and-white mode did not show typed letters on this Kindle, so typing uses the same.
+       A full flash clears ghosting on opening, waking and each new chapter. */
+    static uint8_t *shown;
+    size_t size = (size_t)c->w * c->h;
+    Rect area = {0, 0, c->w, c->h};
+    if (shown && r != R_FULL && !gfx_changed(shown, c->px, c->w, c->h, &area)) return true;
+    if (!shown) shown = xrealloc(NULL, size);
+    memcpy(shown, c->px, size);
+    fbcfg.is_flashing = r == R_FULL;
+    fbcfg.wfm_mode = r == R_FULL ? WFM_GC16 : WFM_GL16;
+    /* pack the rows of that area together at the start of the canvas, which is redrawn next time anyway */
+    for (int y = 0; y < area.h; y++)
+        memmove(c->px + (size_t)y * area.w, c->px + (size_t)(area.y + y) * c->w + area.x, area.w);
+    int rc = fbink_print_raw_data(fbfd, c->px, area.w, area.h, (size_t)area.w * area.h, area.x, area.y, &fbcfg);
     if (rc < 0) fprintf(stderr, "screen update failed: %d\n", rc);
     return rc >= 0;
 }
