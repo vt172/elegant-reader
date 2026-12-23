@@ -1,0 +1,112 @@
+import hashlib, io, json, os, shutil, sys, tempfile, threading, unittest, urllib.request, urllib.error, zipfile
+
+TMP = tempfile.mkdtemp()
+os.environ["ER_HOME"] = os.path.join(TMP, "home")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import er_app
+import er_mtp
+
+
+def epub(title, author, extra=None):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>')
+        z.writestr("c.opf", f'<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>{title}</dc:title>'
+                            f'<dc:creator>{author}</dc:creator></metadata></package>')
+    return out.getvalue()
+
+
+class Folder(unittest.TestCase):
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def setUp(self):
+        self.k = tempfile.mkdtemp(dir=TMP)
+        shutil.rmtree(er_app.HOME, ignore_errors=True)
+        os.makedirs(f"{self.k}/documents/x.sdr")
+        os.makedirs(f"{self.k}/extensions/elegant-reader")
+        os.makedirs(f"{self.k}/elegant-reader")
+        self.put("documents/old.epub", epub("Emma", "Jane Austen"))
+        self.put("extensions/elegant-reader/elegant-reader", b"v1")
+        self.put("elegant-reader/state.tsv", b"keep me")
+        self.app = er_app.Companion(self.device())
+
+    def device(self):
+        return self.make(self.k)
+
+    def put(self, path, data):
+        with open(os.path.join(self.k, path), "wb") as f:
+            f.write(data)
+
+    def get(self, path):
+        with open(os.path.join(self.k, path), "rb") as f:
+            return f.read()
+
+    def test_send_books_sections_authors(self):
+        s = self.app.state()
+        self.assertEqual([b["title"] for b in s["books"]], ["Emma"])
+        self.assertTrue(s["reader"])
+        staged = self.app.stage("Moby: Dick?.EPUB", epub("Moby-Dick", "Herman Melville"))
+        s = self.app.send({"add": [staged["token"]], "remove": ["documents/old.epub", "elegant-reader/state.tsv"],
+                           "sections": [{"name": "Sea | air", "line": "Salt.\nAnd more.", "titles": ["Moby-Dick"]}],
+                           "authors": [["Herman Melville", "He went to sea."], ["Nobody", ""]], "size": 24})
+        self.assertEqual([b["title"] for b in s["books"]], ["Moby-Dick"])
+        self.assertEqual(self.get("elegant-reader/sections.txt"), b"# Sea / air | Salt. And more.\nMoby-Dick\n")
+        self.assertEqual(self.get("elegant-reader/authors.txt"), b"Herman Melville | He went to sea.\n")
+        self.assertEqual(self.get("elegant-reader/size.txt"), b"24\n")
+        self.assertEqual(self.get("elegant-reader/state.tsv"), b"keep me")      # never touched
+        self.assertEqual(s["sections"][0]["titles"], ["Moby-Dick"])
+        self.assertEqual(s["size"], 24)
+
+    def zip_of(self, files):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for n, d in files.items():
+                z.writestr(n, d)
+        return out.getvalue()
+
+    def test_update_and_rollback(self):
+        self.app.update_zip(self.zip_of({"extensions/elegant-reader/elegant-reader": b"v2",
+                                         "extensions/elegant-reader/VERSION": b"0.2\n",
+                                         "extensions/elegant-reader/assets/fonts/A.ttf": b"f"}))
+        self.assertEqual(self.get("extensions/elegant-reader/elegant-reader"), b"v2")
+        self.assertEqual(self.app.state()["installed"], "0.2")
+        self.app.rollback()
+        self.assertEqual(self.get("extensions/elegant-reader/elegant-reader"), b"v1")
+
+    def test_update_cannot_write_elsewhere(self):
+        for bad in ("documents/old.epub", "extensions/elegant-reader/../../x", "system/x"):
+            with self.assertRaises(er_mtp.DeviceError):
+                self.app.update_zip(self.zip_of({"extensions/elegant-reader/elegant-reader": b"v2", bad: b"!"}))
+        self.assertEqual(self.get("extensions/elegant-reader/elegant-reader"), b"v1")
+
+    def test_update_from_release(self):
+        files = {"extensions/elegant-reader/elegant-reader": b"v3"}
+        manifest = {"version": "0.3", "files": {p: hashlib.sha256(d).hexdigest() for p, d in files.items()}}
+        self.app._fetch = lambda p: json.dumps(manifest).encode() if p == "manifest.json" else files[p]
+        self.assertEqual(self.app.update()["changed"], 1)
+        files["extensions/elegant-reader/elegant-reader"] = b"damaged"
+        with self.assertRaises(er_mtp.DeviceError):
+            self.app.update()
+        self.assertEqual(self.get("extensions/elegant-reader/elegant-reader"), b"v3")
+
+    def test_server_needs_key(self):
+        server = er_app.make_server(self.app, "k")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_address[1]}/api/state"
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(url)
+        r = urllib.request.urlopen(urllib.request.Request(url, headers={"X-Key": "k"}))
+        self.assertEqual(len(json.load(r)["books"]), 1)
+        server.shutdown()
+
+
+@unittest.skipUnless(os.environ.get("ER_LIBMTP"), "needs the stand-in libmtp")
+class Mtp(Folder):
+    """The same, through the ctypes code."""
+    def device(self):
+        os.environ["FAKE_KINDLE"] = self.k
+        return er_mtp.MtpDevice()
+
+
+if __name__ == "__main__":
+    unittest.main()

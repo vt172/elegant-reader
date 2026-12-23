@@ -20,7 +20,16 @@ Keep KOReader installed as a fallback.
 If the screen stops responding, hold the power button until the Kindle restarts.
 The log is `elegant-reader/log.txt` on the Kindle's drive.
 
-## Customising, from your computer
+## The companion app (Mac)
+Manages books, sections and updates over the cable. Needs [Homebrew](https://brew.sh); the first
+run installs Python and libmtp. Quit OpenMTP first.
+
+    sh companion/start.command check   # can the Mac talk to the Kindle?
+    sh companion/start.command         # the app
+
+To publish an update: raise `VERSION`, `make package`, `sh tools/release.sh "what changed"`, commit and push.
+
+## Customising by hand
 In the Kindle's `elegant-reader` folder:
 
 - `sections.txt`: `# Name | line`, then one book title per line.

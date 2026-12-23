@@ -1,0 +1,19 @@
+{
+ "version": "0.2",
+ "notes": "First release for the companion app.",
+ "files": {
+  "documents/elegant-reader.sh": "6241ed2a22565c32d298219d9df2bb3ebe69e5ca105e42ff39e0be43b025d8e2",
+  "extensions/elegant-reader/VERSION": "88930bd051d214a973581b9492a5ca110aea3fdd5dc65a68bc444b6173877bbd",
+  "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
+  "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
+  "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
+  "extensions/elegant-reader/assets/fonts/OFL.txt": "0985066662eb755ed3683ae5482a81a9195b49ce3f7e165cc2388b3dbece7dd7",
+  "extensions/elegant-reader/assets/fonts/Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
+  "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
+  "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
+  "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
+  "extensions/elegant-reader/elegant-reader": "0d6eaa091b746aefb4e8c9af46ade44e0026fe284ee898d06302161210c32620",
+  "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
+  "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
+ }
+}

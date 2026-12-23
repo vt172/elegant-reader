@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Elegant Reader companion: books, sections and updates, over the cable."""
+import hashlib
+import io
+import json
+import os
+import posixpath
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+import zipfile
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from er_mtp import DeviceError, open_device
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HOME = os.environ.get("ER_HOME") or os.path.expanduser("~/.elegant-reader")
+APP = "extensions/elegant-reader"
+DATA = "elegant-reader"
+REPO = "vt172/elegant-reader"
+API = os.environ.get("ER_API") or f"https://api.github.com/repos/{REPO}/contents/release"
+
+
+def book_meta(path, filename):
+    """Title and author the way the reader itself names them."""
+    title = author = ""
+    try:
+        with zipfile.ZipFile(path) as z:
+            box = ET.fromstring(z.read("META-INF/container.xml"))
+            opf = next(e.get("full-path") for e in box.iter() if e.tag.endswith("rootfile"))
+            for e in ET.fromstring(z.read(opf)).iter():
+                tag = e.tag.rsplit("}", 1)[-1]
+                if tag == "title" and not title:
+                    title = (e.text or "").strip()
+                elif tag == "creator" and not author:
+                    author = (e.text or "").strip()
+    except Exception:          # an odd or damaged book still gets a name
+        pass
+    return title or filename.split(".")[0], author or "Unknown"
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def one_line(text):
+    return re.sub(r"\s*[\r\n\t]+\s*", " ", str(text)).replace(" | ", " / ").strip()
+
+
+def parse_sections(text):
+    out = []
+    for line in text.splitlines():
+        if line.startswith("# "):
+            name, _, words = line[2:].partition(" | ")
+            out.append({"name": name, "line": words, "titles": []})
+        elif line and not line.startswith(";") and out:
+            out[-1]["titles"].append(line)
+    return out
+
+
+def format_sections(sections):
+    lines = []
+    for s in sections:
+        name = one_line(s["name"])
+        if not name:
+            continue
+        words = one_line(s.get("line", ""))
+        lines.append(f"# {name} | {words}" if words else f"# {name}")
+        lines += [t for t in (one_line(t) for t in s.get("titles", [])) if t and not t.startswith((";", "# "))]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def parse_authors(text):
+    pairs = (l.partition(" | ") for l in text.splitlines() if " | " in l and not l.startswith(";"))
+    return [[name, words] for name, _, words in pairs]
+
+
+def safe_name(name):
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", os.path.basename(name)).strip().lstrip(".")
+    stem, ext = os.path.splitext(name)
+    return (stem[:120] or "book") + ext.lower()
+
+
+class Companion:
+    def __init__(self, device):
+        self.device = device
+        self.lock = threading.Lock()
+        self.tmp = tempfile.mkdtemp(prefix="elegant-")
+        self.staged = {}
+        os.makedirs(HOME, mode=0o700, exist_ok=True)
+
+    # ---- small stores on this computer ----
+    def _load(self, name):
+        try:
+            with open(os.path.join(HOME, name), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, name, value):
+        path = os.path.join(HOME, name)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+
+    def _need_device(self):
+        if not self.device.connect():
+            raise DeviceError("No Kindle found. Plug it in, unlock it, and quit OpenMTP.")
+
+    def _text(self, path):
+        local = os.path.join(self.tmp, "text")
+        if not self.device.read(path, local):
+            return ""
+        with open(local, encoding="utf-8", errors="replace") as f:
+            return f.read()
+
+    def _put_text(self, path, text):
+        if self._text(path) == text:
+            return
+        local = os.path.join(self.tmp, "text")
+        with open(local, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.device.write(local, path)
+
+    # ---- reading ----
+    def _books(self, folder="documents", depth=0):
+        for e in self.device.listdir(folder):
+            path = f"{folder}/{e['name']}"
+            if e["name"].startswith("."):
+                continue
+            if e["dir"]:
+                if depth < 4 and not e["name"].endswith(".sdr"):
+                    yield from self._books(path, depth + 1)
+            elif e["name"].lower().endswith(".epub"):
+                yield path, e
+
+    def state(self):
+        self._need_device()
+        cache, books = self._load("books.json"), []
+        for path, e in self._books():
+            key = f"{path}:{e['size']}"
+            if key not in cache:           # fetch each book once to learn its title
+                local = os.path.join(self.tmp, "meta.epub")
+                self.device.read(path, local)
+                cache[key] = book_meta(local, e["name"])
+            books.append({"path": path, "title": cache[key][0], "author": cache[key][1], "size": e["size"]})
+        self._save("books.json", cache)
+        size = self._text(f"{DATA}/size.txt").strip()
+        return {"books": sorted(books, key=lambda b: b["title"].lower()),
+                "sections": parse_sections(self._text(f"{DATA}/sections.txt")),
+                "authors": parse_authors(self._text(f"{DATA}/authors.txt")),
+                "size": int(size) if size.isdigit() else 22,
+                "installed": self._text(f"{APP}/VERSION").strip(),
+                "reader": bool(self.device.entry(f"{APP}/elegant-reader")),
+                "free": self.device.free(),
+                "backup": os.path.exists(os.path.join(HOME, "backup", "elegant-reader"))}
+
+    # ---- changing ----
+    def stage(self, name, data):
+        name = safe_name(name)
+        if not name.endswith(".epub"):
+            raise DeviceError("Only EPUB books can be added.")
+        token = secrets.token_hex(8)
+        local = os.path.join(self.tmp, token)
+        with open(local, "wb") as f:
+            f.write(data)
+        if not zipfile.is_zipfile(local):
+            raise DeviceError(f"{name} is not a readable EPUB.")
+        with zipfile.ZipFile(local) as z:
+            if "META-INF/encryption.xml" in z.namelist() and b"EncryptedData" in z.read("META-INF/encryption.xml") \
+                    and b"idpf.org/2008/embedding" not in z.read("META-INF/encryption.xml"):
+                raise DeviceError(f"{name} is copy-protected, so the reader cannot open it.")
+        title, author = book_meta(local, name)
+        self.staged[token] = (local, name)
+        return {"token": token, "title": title, "author": author, "file": name}
+
+    def send(self, plan):
+        self._need_device()
+        have = {path for path, _ in self._books()}
+        for token in plan.get("add", []):
+            local, name = self.staged[token]
+            self.device.write(local, f"documents/{name}")
+        for path in plan.get("remove", []):
+            if path in have:               # only books we listed can be deleted
+                self.device.remove(path)
+        self.device.makedirs(DATA)
+        if "sections" in plan:
+            self._put_text(f"{DATA}/sections.txt", format_sections(plan["sections"]))
+        if "authors" in plan:
+            lines = "".join(f"{one_line(a)} | {one_line(w)}\n" for a, w in plan["authors"] if one_line(w))
+            self._put_text(f"{DATA}/authors.txt", lines)
+        if "size" in plan:
+            size = min(30, max(18, int(plan["size"])))
+            if size != 22 or self.device.entry(f"{DATA}/size.txt"):
+                self._put_text(f"{DATA}/size.txt", f"{size}\n")
+        return self.state()
+
+    # ---- updates ----
+    def token(self):
+        saved = self._load("github.json").get("token")
+        if saved:
+            return saved
+        gh = shutil.which("gh") or next((p for p in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+                                         if os.path.exists(p)), None)
+        if gh:
+            r = subprocess.run([gh, "auth", "token"], capture_output=True, text=True)
+            if r.returncode == 0:
+                return r.stdout.strip()
+        return None
+
+    def set_token(self, token):
+        self._save("github.json", {"token": token.strip()})
+
+    def _fetch(self, path):
+        url = f"{API}/{urllib.parse.quote(path)}?ref=main"
+        headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "elegant-reader-companion"}
+        token = self.token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404):
+                raise DeviceError("GitHub would not show the updates. Sign in below, or drop in elegant-reader.zip.")
+            raise DeviceError(f"GitHub answered with an error ({e.code}).")
+        except urllib.error.URLError as e:
+            raise DeviceError(f"Could not reach GitHub: {e.reason}")
+
+    def latest(self):
+        return json.loads(self._fetch("manifest.json"))
+
+    def update(self):
+        self._need_device()
+        manifest = self.latest()
+        files = {}
+        for path, digest in manifest["files"].items():
+            data = self._fetch(path)
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise DeviceError("A downloaded file was damaged. Nothing was changed; try again.")
+            files[path] = data
+        return self._install(files)
+
+    def update_zip(self, data):
+        self._need_device()
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
+        except zipfile.BadZipFile:
+            raise DeviceError("That is not a zip file.")
+        if f"{APP}/elegant-reader" not in files:
+            raise DeviceError("That zip is not an Elegant Reader package.")
+        return self._install(files)
+
+    def _install(self, files):
+        for path in files:      # an update may only write where the reader lives
+            clean = posixpath.normpath(path)
+            if clean != path or not (path.startswith(APP + "/") or path == "documents/elegant-reader.sh"):
+                raise DeviceError(f"The update tries to write to {path}. Nothing was changed.")
+        backup = os.path.join(HOME, "backup")
+        changed = []
+        for path, data in files.items():
+            local = os.path.join(self.tmp, "new")
+            old = os.path.join(self.tmp, "old")
+            had = self.device.read(path, old)
+            if had and _read(old) == data:
+                continue
+            if had and path == f"{APP}/elegant-reader":
+                os.makedirs(backup, exist_ok=True)
+                shutil.copyfile(old, os.path.join(backup, "elegant-reader"))
+            with open(local, "wb") as f:
+                f.write(data)
+            try:
+                self.device.write(local, path)
+            except DeviceError:
+                if had:
+                    self.device.write(old, path)      # put back what was there
+                raise
+            changed.append(path)
+        return {"changed": len(changed)}
+
+    def rollback(self):
+        self._need_device()
+        old = os.path.join(HOME, "backup", "elegant-reader")
+        if not os.path.exists(old):
+            raise DeviceError("There is no earlier version saved.")
+        self.device.write(old, f"{APP}/elegant-reader")
+        self.device.remove(f"{APP}/VERSION")
+        return {"changed": 1}
+
+
+def make_server(companion, key, port=0):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, code, body, kind="application/json"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def handle_any(self, method):
+            host = f"127.0.0.1:{self.server.server_address[1]}"
+            url = urllib.parse.urlparse(self.path)
+            if self.headers.get("Host") != host:      # stops other web sites reaching us by name tricks
+                return self.reply(403, {"error": "forbidden"})
+            if method == "GET" and url.path == "/":
+                with open(os.path.join(HERE, "index.html"), "rb") as f:
+                    return self.reply(200, f.read(), "text/html; charset=utf-8")
+            if not secrets.compare_digest(self.headers.get("X-Key", ""), key):
+                return self.reply(403, {"error": "forbidden"})
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            query = urllib.parse.parse_qs(url.query)
+            try:
+                with companion.lock:
+                    route = (method, url.path)
+                    if route == ("GET", "/api/state"):
+                        out = companion.state()
+                    elif route == ("POST", "/api/stage"):
+                        out = companion.stage(query["name"][0], body)
+                    elif route == ("POST", "/api/send"):
+                        out = companion.send(json.loads(body))
+                    elif route == ("GET", "/api/latest"):
+                        out = companion.latest()
+                    elif route == ("POST", "/api/update"):
+                        out = companion.update()
+                    elif route == ("POST", "/api/update-zip"):
+                        out = companion.update_zip(body)
+                    elif route == ("POST", "/api/rollback"):
+                        out = companion.rollback()
+                    elif route == ("POST", "/api/token"):
+                        companion.set_token(json.loads(body)["token"])
+                        out = {}
+                    else:
+                        return self.reply(404, {"error": "not found"})
+                self.reply(200, out)
+            except DeviceError as e:
+                self.reply(409, {"error": str(e)})
+            except Exception as e:                    # show it in the page rather than hang
+                self.reply(500, {"error": f"Something went wrong: {e}"})
+
+        def do_GET(self):
+            self.handle_any("GET")
+
+        def do_POST(self):
+            self.handle_any("POST")
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def main():
+    try:
+        companion = Companion(open_device())
+    except DeviceError as e:
+        sys.exit(str(e))
+    key = secrets.token_urlsafe(24)
+    server = make_server(companion, key)
+    url = f"http://127.0.0.1:{server.server_address[1]}/#{key}"
+    print("Elegant Reader is open in your browser. Leave this window open; press Ctrl-C to quit.")
+    print(url)
+    if not os.environ.get("ER_NO_BROWSER"):
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        companion.device.close()
+        shutil.rmtree(companion.tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

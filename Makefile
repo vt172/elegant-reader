@@ -19,6 +19,9 @@ build/test_core: $(CORE) tests/test_core.c src/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined $$(pkg-config --cflags $(HOST_PKG)) $(CORE) tests/test_core.c -o $@ $$(pkg-config --libs $(HOST_PKG)) -lm
 
+test-companion:
+	sh companion/tests/run.sh
+
 test: build/test_core
 	python3 tools/make_test_books.py build/test-books
 	ASAN_OPTIONS=detect_leaks=0 ./build/test_core assets build/test-books build/test-data

@@ -11,6 +11,7 @@ if grep -aq "Image support is disabled" build/elegant-reader; then
     echo "FBInk was built without IMAGE=1" >&2; exit 1
 fi
 cp build/elegant-reader "$OUT/"
+cp VERSION "$OUT/"
 mkdir -p dist/documents && cp kindle/documents/elegant-reader.sh dist/documents/
 cp -r assets/fonts assets/hyph_en_US.dic assets/stock-lines.txt "$OUT/assets/"
 cp "$GCIDE_DIR/gcide.index" "$OUT/assets/"
