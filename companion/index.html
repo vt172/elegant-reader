@@ -95,7 +95,7 @@ function shown(title) {
       const at = Math.max(title.lastIndexOf('(', m.index + m[1].length), title.lastIndexOf('[', m.index + m[1].length));
       if (at >= 0) sub = title.slice(0, at).replace(/[ ,:-]+$/, '');
     } else sub = (rest.match(/^[)\]]? *(?:: *|[,.-] +|[–—] *)(.+)$/) || [])[1] || '';
-    if (sub) return 'Vol. ' + m[3].toUpperCase() + ': ' + sub;
+    if (sub) return sub + ', Vol. ' + m[3].toUpperCase();
   }
   return title;
 }

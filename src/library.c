@@ -234,7 +234,7 @@ const char *lib_shown(const char *title) {
         int k = 0;
         for (; num + k < end && k < 7; k++) n[k] = (char)toupper((unsigned char)num[k]);
         n[k] = 0;
-        snprintf(out, sizeof held[0], "Vol. %s: %.*s", n, len, sub);
+        snprintf(out, sizeof held[0], "%.*s, Vol. %s", len, sub, n);
         return out;
     }
     return title;
