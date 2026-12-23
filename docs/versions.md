@@ -52,5 +52,6 @@ The name is part of `VERSION`.
 | 0.37 | Keats | Says plainly that focus limits only the first page |
 | 0.38 | London | The app remembers the books while the Kindle is away |
 | 0.39 | Milton | The app's sections page is the names alone |
+| 0.40 | Nabokov | Updates no longer run into GitHub's hourly limit |
 
-Next: N.
+Next: O.

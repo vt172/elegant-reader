@@ -30,7 +30,8 @@ HOME = os.environ.get("ER_HOME") or os.path.expanduser("~/.elegant-reader")
 APP = "extensions/elegant-reader"
 DATA = "elegant-reader"
 REPO = "vt172/elegant-reader"
-API = os.environ.get("ER_API") or f"https://api.github.com/repos/{REPO}/contents/release"
+# The plain file host, not api.github.com: that one allows 60 requests an hour, and one update takes 14.
+API = os.environ.get("ER_API") or f"https://raw.githubusercontent.com/{REPO}/main/release"
 
 
 def book_meta(path, filename):
@@ -512,20 +513,25 @@ class Companion:
         self._save("github.json", {"token": token.strip()})
 
     def _fetch(self, path):
-        url = f"{API}/{urllib.parse.quote(path)}?ref=main"
+        url = f"{API}/{urllib.parse.quote(path)}"
         headers = {"Accept": "application/vnd.github.raw+json", "User-Agent": "elegant-reader-companion"}
-        token = self.token()
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403, 404):
-                raise DeviceError("GitHub would not show the updates. Sign in below, or drop in elegant-reader.zip.")
-            raise DeviceError(f"GitHub answered with an error ({e.code}).")
-        except urllib.error.URLError as e:
-            raise DeviceError(f"Could not reach GitHub: {e.reason}")
+        token = None
+        while True:                      # a public repository needs no token; a private one gets a second go
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+                    return r.read()
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403, 404) and not token:
+                    token = self.token()
+                    if token:
+                        continue
+                if e.code in (401, 403, 404):
+                    raise DeviceError("GitHub would not show the updates. Sign in below, or drop in elegant-reader.zip.")
+                raise DeviceError(f"GitHub answered with an error ({e.code}).")
+            except urllib.error.URLError as e:
+                raise DeviceError(f"Could not reach GitHub: {e.reason}")
 
     def latest(self):
         return json.loads(self._fetch("manifest.json"))
