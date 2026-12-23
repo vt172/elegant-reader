@@ -1,0 +1,18 @@
+# Versions
+
+Each release is named for an author, in alphabetical order, so the later of two is plain to see.
+The name is part of `VERSION`.
+
+| Version | Name | What changed |
+|---|---|---|
+| 0.1 | Austen | The first reader |
+| 0.2 | Borges | Companion app for the Mac |
+| 0.3 | Calvino | A first try at quieter page turns |
+| 0.4 | Dickens | Battery notice and percentage |
+| 0.5 | Eliot | Another try at page turns and typing |
+| 0.6 | Flaubert | Only what changes is redrawn |
+| 0.7 | Goethe | Search inside the book |
+| 0.8 | Homer | Cleaned-up titles are read again |
+| 0.9 | Ishiguro | Releases have names; add a folder of books |
+
+Next: J.

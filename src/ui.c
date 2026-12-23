@@ -33,6 +33,7 @@ struct Ui {
     VEC(Button) buttons;
     bool quit, dark, dragging;
     char query[64];
+    char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
     Hits hits;
     VEC(int) hit_pages;                    /* the book page of each hit */
@@ -498,6 +499,12 @@ static void draw_device(Ui *u) {
         float pw = tw(u, F_REGULAR, 24, pct, 0);
         dotted(u, 60 + w + 10, 476 - pw - 10, 543);
         T(u, 176, 520, 300, F_REGULAR, 24, 32, RIGHT, 0, pct);
+    }
+    char *name = strchr(u->version, ' ');                 /* each release is named for an author */
+    if (name) {
+        char s[80];
+        snprintf(s, sizeof s, "version %.*s, \xE2\x80\x9C%s\xE2\x80\x9D", (int)(name - u->version), u->version, name + 1);
+        T(u, 0, 668, 536, F_ITALIC, 20, 0, CENTER, 0, s);
     }
 }
 
@@ -1173,6 +1180,9 @@ Ui *ui_new(const Config *cfg) {
     char path[1100];
     snprintf(path, sizeof path, "%s/fonts", cfg->asset_dir);
     if (text_init(path)) { free(u); return NULL; }
+    snprintf(path, sizeof path, "%s/../VERSION", cfg->asset_dir);
+    char *version = read_file(path, NULL);
+    if (version) { snprintf(u->version, sizeof u->version, "%.*s", (int)strcspn(version, "\r\n"), version); free(version); }
     snprintf(path, sizeof path, "%s/hyph_en_US.dic", cfg->asset_dir);
     if (hyph_load(path)) fprintf(stderr, "no hyphenation patterns at %s\n", path);
     /* the one adjustable thing, from the computer: <data>/size.txt holds the text size in mockup units */
