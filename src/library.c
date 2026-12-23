@@ -97,12 +97,14 @@ void lib_save(const Library *l) {
     }
     bool ok = !ferror(f);
     ok = !fclose(f) && ok;
-    if (ok) rename(tmp, l->state_path);   /* never leave a half-written state file */
+    if (ok && !rename(tmp, l->state_path))   /* never leave a half-written state file */
+        remove(l->retitled_path);             /* the new names are now remembered */
 }
 void lib_open(Library *l, const char *data_dir, const char *asset_dir) {
     memset(l, 0, sizeof *l);
     mkdir(data_dir, 0755);
     snprintf(l->state_path, sizeof l->state_path, "%s/state.tsv", data_dir);
+    snprintf(l->retitled_path, sizeof l->retitled_path, "%s/retitled.txt", data_dir);
     load_stock(l, asset_dir);
     load_sections(l, data_dir);
     load_authors(l, data_dir);
@@ -110,6 +112,27 @@ void lib_open(Library *l, const char *data_dir, const char *asset_dir) {
 }
 static void one_line(char *s) { for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' '; }
 
+/* retitled.txt, written by the companion app: books (relative to the books folder) whose
+   title or author changed inside the file, so what we remembered must be read again. */
+static void reread(Library *l, const char *books_dir) {
+    char line[1024], path[2100];
+    FILE *f = fopen(l->retitled_path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        chomp(line);
+        snprintf(path, sizeof path, "%s/%s", books_dir, line);
+        for (int i = 0; i < l->books.n; i++) {
+            if (strcmp(l->books.d[i].path, path)) continue;
+            Book *bk = epub_open(path, true);
+            if (!bk) break;
+            free(l->books.d[i].title); free(l->books.d[i].author);
+            l->books.d[i].title = xstrdup(bk->title); l->books.d[i].author = xstrdup(bk->author);
+            one_line(l->books.d[i].title); one_line(l->books.d[i].author);
+            epub_free(bk);
+        }
+    }
+    fclose(f);
+}
 static void scan(Library *l, const char *dir, int depth) {
     DIR *d = opendir(dir);
     if (!d) return;
@@ -137,7 +160,7 @@ static void scan(Library *l, const char *dir, int depth) {
     }
     closedir(d);
 }
-void lib_scan(Library *l, const char *dir) { scan(l, dir, 0); }
+void lib_scan(Library *l, const char *dir) { scan(l, dir, 0); reread(l, dir); }
 
 Stage lib_stage(const LBook *b, long now) {
     if (!b->opened || b->pages <= 0) return ST_NOT_STARTED;

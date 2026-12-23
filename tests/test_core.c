@@ -7,6 +7,7 @@
 #include "search.h"
 #include <assert.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static int checks;
 #define OK(x) do { checks++; if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
@@ -123,6 +124,21 @@ static void test_library(void) {
     lib_scan(m, books);
     OK(m->books.n == 4 && !strcmp(m->books.d[0].title, title) && m->books.d[0].page == 100);
     OK(!strcmp(lib_line(m, &m->books.d[0], 1000), line));     /* lines are saved with the book */
+
+    /* a book the companion app renamed is read again, once, and keeps its place */
+    free(m->books.d[0].title); m->books.d[0].title = xstrdup("The old name");
+    lib_save(m);
+    char list[600];
+    snprintf(list, sizeof list, "%s/retitled.txt", data);
+    FILE *f = fopen(list, "w");
+    fprintf(f, "%s\nnot-there.epub\n", m->books.d[0].path + strlen(books) + 1);
+    fclose(f);
+    Library *r = xcalloc(sizeof *r);
+    lib_open(r, data, "assets");
+    lib_scan(r, books);
+    OK(!strcmp(r->books.d[0].title, title) && r->books.d[0].page == 100);
+    lib_save(r);
+    OK(access(list, F_OK) != 0);
 }
 static void test_dictionary(void) {
     Entry e = dict_lookup("build/dict", "Appalled");

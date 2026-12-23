@@ -20,6 +20,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import er_meta
 from er_mtp import DeviceError, open_device
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -205,6 +206,80 @@ class Companion:
                 self._put_text(f"{DATA}/size.txt", f"{size}\n")
         return self.state()
 
+    # ---- titles and authors ----
+    def lookup(self, path):
+        """What Open Library calls the book at path (as state() listed it)."""
+        for key, (title, author) in self._load("books.json").items():
+            if key.rpartition(":")[0] == path:
+                try:
+                    return {"match": er_meta.lookup(title, author)}
+                except er_meta.LookupFailed as e:
+                    raise DeviceError(str(e))
+        raise DeviceError("That book is no longer on the Kindle.")
+
+    def retitle(self, changes):
+        """Writes new titles and authors into the books, and carries sections and author lines along."""
+        state = self.state()
+        version = tuple(int(n) for n in re.findall(r"\d+", state["installed"])[:2])
+        if state["reader"] and version < (0, 8):
+            raise DeviceError("Install reader version 0.8 first, or it will keep showing the old names.")
+        books = {b["path"]: b for b in state["books"]}
+        titles, authors, done, failed = {}, {}, [], []
+        originals = os.path.join(HOME, "originals")
+        os.makedirs(originals, exist_ok=True)
+        for change in changes:
+            book = books.get(change["path"])
+            title, author = one_line(change["title"]), one_line(change["author"])
+            if not book or not title or not author:
+                continue
+            path, name = book["path"], posixpath.basename(book["path"])
+            old, new = os.path.join(self.tmp, "old.epub"), os.path.join(self.tmp, "new.epub")
+            try:
+                if not self.device.read(path, old):
+                    raise ValueError("it could not be read")
+                keep = os.path.join(originals, hashlib.sha256(path.encode()).hexdigest()[:8] + "-" + safe_name(name))
+                if not os.path.exists(keep):         # the first original is the one worth having
+                    shutil.copyfile(old, keep)
+                er_meta.rewrite_epub(old, new, title, author)
+                if book_meta(new, name) != (title, author):
+                    raise ValueError("its details could not be changed")
+                try:
+                    self.device.write(new, path)
+                except DeviceError:
+                    self.device.write(old, path)     # put the book back
+                    raise
+            except (ValueError, KeyError, StopIteration, UnicodeError, zipfile.BadZipFile, ET.ParseError) as e:
+                failed.append(f"{book['title']}: {e}")
+                continue
+            done.append(path)
+            if title != book["title"]:
+                titles[book["title"]] = title
+            if author != book["author"]:
+                authors[book["author"]] = author
+            self._carry(path, titles, authors)
+        out = self.state()
+        out.update(changed=len(done), failed=failed)
+        return out
+
+    def _carry(self, path, titles, authors):
+        """Run after each book, so a pulled cable leaves nothing behind."""
+        self.device.makedirs(DATA)
+        relative = path.partition("/")[2]
+        marked = self._text(f"{DATA}/retitled.txt").splitlines()
+        if relative not in marked:                   # tells the reader to read this book's name again
+            self._put_text(f"{DATA}/retitled.txt", "".join(f"{m}\n" for m in marked + [relative]))
+        sections = parse_sections(self._text(f"{DATA}/sections.txt"))
+        if any(t in titles for s in sections for t in s["titles"]):
+            for s in sections:
+                s["titles"] = [titles.get(t, t) for t in s["titles"]]
+            self._put_text(f"{DATA}/sections.txt", format_sections(sections))
+        lines = parse_authors(self._text(f"{DATA}/authors.txt"))
+        if any(name in authors for name, _ in lines):
+            merged = {}
+            for name, words in lines:
+                merged.setdefault(authors.get(name, name), words)
+            self._put_text(f"{DATA}/authors.txt", "".join(f"{n} | {w}\n" for n, w in merged.items()))
+
     # ---- updates ----
     def token(self):
         saved = self._load("github.json").get("token")
@@ -334,6 +409,10 @@ def make_server(companion, key, port=0):
                         out = companion.stage(query["name"][0], body)
                     elif route == ("POST", "/api/send"):
                         out = companion.send(json.loads(body))
+                    elif route == ("GET", "/api/lookup"):
+                        out = companion.lookup(query["path"][0])
+                    elif route == ("POST", "/api/retitle"):
+                        out = companion.retitle(json.loads(body))
                     elif route == ("GET", "/api/latest"):
                         out = companion.latest()
                     elif route == ("POST", "/api/update"):

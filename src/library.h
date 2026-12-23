@@ -21,11 +21,11 @@ typedef struct {
     char *stock[STAGES][LINES_PER_STAGE];
     int next_deal;
     double words_read, seconds_read;
-    char state_path[1024];
+    char state_path[1024], retitled_path[1024];
 } Library;
 void lib_open(Library *l, const char *data_dir, const char *asset_dir);
 void lib_scan(Library *l, const char *books_dir);   /* adds new .epub files */
-void lib_save(const Library *l);
+void lib_save(const Library *l);   /* also clears the list of renamed books */
 Stage lib_stage(const LBook *b, long now);
 const char *lib_status(const LBook *b, long now);   /* plain words */
 const char *lib_line(const Library *l, const LBook *b, long now);

@@ -14,3 +14,11 @@ user's GitHub sign-in. A downloaded `elegant-reader.zip` works too.
 
 Approaches considered: a native Mac app (nicer, but cannot be built or tested where this is
 developed); syncing over Wi-Fi (more to build, costs battery, needs access control).
+
+## Clean up titles
+
+Looks each book up in Open Library (only its title and author are sent), shows what it found
+beside what the book says now, and writes the ticked ones into the EPUB files. The first
+original of every rewritten book is kept in `~/.elegant-reader/originals`. Sections and author
+lines follow the new names; the reader (0.8 or later) rereads the books listed in
+`elegant-reader/retitled.txt`, keeping your place.

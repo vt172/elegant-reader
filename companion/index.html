@@ -40,6 +40,12 @@ input[type=file]{display:none}
     <h2>Books</h2>
     <ul id="books"></ul>
     <label class="drop" id="drop">Drop EPUB books here, or click to choose<input id="add" type="file" accept=".epub" multiple></label>
+    <p><button id="clean">Clean up titles</button></p>
+    <div id="review" hidden>
+      <p class="soft">Suggestions from Open Library. Tick the ones that are right; you can correct them first.</p>
+      <ul id="matches"></ul>
+      <p><button id="apply">Write into the books</button> <button id="closeReview" class="quiet">cancel</button></p>
+    </div>
   </div>
   <div>
     <h2>Sections</h2>
@@ -90,6 +96,7 @@ const allBooks = () => [...kindle.books, ...staged];
 
 function render() {
   $('send').disabled = busy || !dirty || !kindle;
+  $('clean').disabled = $('apply').disabled = busy || !kindle;
   if (!kindle) return;
   $('status').textContent = 'Kindle connected · ' + (kindle.free / 1e9).toFixed(1) + ' GB free';
   $('books').replaceChildren(...allBooks().map(b => {
@@ -114,6 +121,44 @@ function render() {
     : 'Installed: ' + (kindle.installed || 'an early version') + '.';
   $('rollback').hidden = !kindle.backup;
 }
+let proposals = [];
+function renderReview() {
+  $('review').hidden = !proposals.length;
+  $('matches').replaceChildren(...proposals.map(p => el('li', {},
+    el('input', {type: 'checkbox', checked: p.use, style: 'width:auto', onchange: e => { p.use = e.target.checked; }}),
+    el('span', {className: 't'}, el('i', {}, 'now: ' + p.was), 
+      el('input', {value: p.title, ariaLabel: 'New title', oninput: e => { p.title = e.target.value; }}),
+      el('input', {value: p.author, className: 'line', ariaLabel: 'New author', oninput: e => { p.author = e.target.value; }})))));
+}
+$('clean').onclick = () => {
+  if (!kindle) return;
+  if (dirty) return say('Send your changes first, then clean up.');
+  working('Looking up your books…', async () => {
+    proposals = []; renderReview();
+    let missed = 0;
+    for (const [i, b] of kindle.books.entries()) {
+      say('Looking up ' + (i + 1) + ' of ' + kindle.books.length + '…');
+      const m = (await api('/api/lookup?path=' + encodeURIComponent(b.path))).match;
+      if (!m) missed++;
+      else if (m.title !== b.title || m.author !== b.author)
+        proposals.push({path: b.path, was: b.title + ', ' + b.author, title: m.title, author: m.author, use: m.sure});
+    }
+    renderReview();
+    say((proposals.length ? proposals.length + ' to look over.' : 'Nothing to change.')
+      + (missed ? ' ' + missed + ' not found.' : ''));
+  });
+};
+$('closeReview').onclick = () => { proposals = []; renderReview(); say(''); };
+$('apply').onclick = () => {
+  const chosen = proposals.filter(p => p.use);
+  if (dirty) return say('Send your changes first, then clean up.');
+  if (!chosen.length) return say('Tick at least one.');
+  working('Rewriting your books. Leave the cable in…', async () => {
+    const out = await api('/api/retitle', chosen);
+    kindle = out; proposals = []; renderReview();
+    say('Changed ' + out.changed + '. ' + (out.failed.length ? 'Left as they were: ' + out.failed.join('; ') : 'You can unplug the Kindle.'));
+  });
+};
 function renderSections() {
   $('sections').replaceChildren(...kindle.sections.map((s, i) => {
     const field = (prop, hint, cls) => el('input', {value: s[prop], placeholder: hint, className: cls || '',

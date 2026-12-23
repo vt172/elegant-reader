@@ -5,6 +5,7 @@ os.environ["ER_HOME"] = os.path.join(TMP, "home")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import er_app
 import er_mtp
+import er_meta
 
 
 def epub(title, author, extra=None):
@@ -98,6 +99,64 @@ class Folder(unittest.TestCase):
         r = urllib.request.urlopen(urllib.request.Request(url, headers={"X-Key": "k"}))
         self.assertEqual(len(json.load(r)["books"]), 1)
         server.shutdown()
+
+
+class Meta(unittest.TestCase):
+    def test_question_is_cleaned(self):
+        self.assertEqual(er_meta.tidy("The Deepest Acceptance - Radical Awakening -- Foster, Jeff -- 2012 -- x", "Unknown"),
+                         ("The Deepest Acceptance", "Jeff Foster"))
+        self.assertEqual(er_meta.tidy("Emma (Penguin Classics): A Novel", "Austen, Jane"), ("Emma", "Jane Austen"))
+
+    def test_best_match(self):
+        docs = [{"title": "Emma's war", "author_name": ["Deborah Scroggins"], "edition_count": 9},
+                {"title": "Emma", "author_name": ["Jane Austen"], "edition_count": 900},
+                {"title": "Emma", "author_name": ["Someone Else"], "edition_count": 2000}]
+        asked = []
+        def get(params):
+            asked.append(params)
+            return {"docs": docs}
+        self.assertEqual(er_meta.lookup("EMMA", "austen, jane", get),
+                         {"title": "Emma", "author": "Jane Austen", "sure": True})
+        self.assertEqual(set(asked[0]), {"title", "author", "fields", "limit"})     # nothing else leaves
+        self.assertIsNone(er_meta.lookup("Zebra crossings", "Jane Austen", get))
+        self.assertFalse(er_meta.lookup("Emma", "Unknown", get)["sure"])
+        self.assertEqual(er_meta.title_case("The laws of human nature"), "The Laws of Human Nature")
+
+    def test_only_the_two_fields_change(self):
+        opf = (b'<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:o="http://www.idpf.org/2007/opf">'
+               b'<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title id="t">old</dc:title>'
+               b'<dc:creator o:file-as="X, Y" o:role="aut">Y X</dc:creator><dc:language>en</dc:language></metadata>'
+               b'<manifest/></package>')
+        out = er_meta.rewrite_opf(opf, "War & Peace", "Leo Tolstoy")
+        self.assertIn(b'<dc:title id="t">War &amp; Peace</dc:title>', out)
+        self.assertIn(b'<dc:creator o:role="aut">Leo Tolstoy</dc:creator><dc:language>en</dc:language>', out)
+
+
+class Retitle(unittest.TestCase):
+    setUp, device, put, get = Folder.setUp, Folder.device, Folder.put, Folder.get
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def test_book_sections_and_lines_move_together(self):
+        self.put("documents/old.epub", epub("emma -- x", "austen, jane"))
+        self.put("extensions/elegant-reader/VERSION", b"0.8\n")
+        self.put("elegant-reader/sections.txt", b"# Hearts | Sense.\nemma -- x\n")
+        self.put("elegant-reader/authors.txt", b"austen, jane | Sharp.\n")
+        before = self.get("documents/old.epub")
+        out = self.app.retitle([{"path": "documents/old.epub", "title": "Emma", "author": "Jane Austen"}])
+        self.assertEqual((out["changed"], out["failed"]), (1, []))
+        self.assertEqual([(b["title"], b["author"]) for b in out["books"]], [("Emma", "Jane Austen")])
+        self.assertEqual(self.get("elegant-reader/sections.txt"), b"# Hearts | Sense.\nEmma\n")
+        self.assertEqual(self.get("elegant-reader/authors.txt"), b"Jane Austen | Sharp.\n")
+        self.assertEqual(self.get("elegant-reader/retitled.txt"), b"old.epub\n")
+        self.assertEqual(self.get("elegant-reader/state.tsv"), b"keep me")
+        kept = os.listdir(f"{er_app.HOME}/originals")
+        with open(f"{er_app.HOME}/originals/{kept[0]}", "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_old_reader_is_updated_first(self):
+        self.put("extensions/elegant-reader/VERSION", b"0.7\n")
+        with self.assertRaises(er_mtp.DeviceError):
+            self.app.retitle([{"path": "documents/old.epub", "title": "Emma", "author": "J. Austen"}])
 
 
 @unittest.skipUnless(os.environ.get("ER_LIBMTP"), "needs the stand-in libmtp")
