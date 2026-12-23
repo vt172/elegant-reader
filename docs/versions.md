@@ -34,5 +34,6 @@ The name is part of `VERSION`.
 | 0.22 | Voltaire | Two-figure volume numbers, sorted as shown |
 | 0.23 | Wharton | The app and the Kindle both show the version |
 | 0.24 | Xenophon | Tidying titles finds series and volumes |
+| 0.25 | Yeats | One line about the software |
 
-Next: Y.
+Next: Z.

@@ -52,7 +52,6 @@ input.line{font-style:italic;font-size:19px;color:var(--soft)}
 .empty{font-style:italic;color:var(--soft);padding:60px 0}
 .prose{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:40px 0;font-size:28px;line-height:1.8}
 .link{border-bottom:1px solid var(--ink);line-height:1.2}
-.own{font-style:italic;font-size:18px;color:var(--soft);margin-top:12px}
 .more p{margin-top:12px;font-size:19px;color:var(--soft)}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);padding:0 24px 26px}
 footer>div{border-top:1px solid var(--ink);padding-top:14px;font-style:italic;color:var(--soft)}
@@ -263,22 +262,25 @@ function kindlePage() {
     ? sentence(...SIZES.flatMap(([n, name]) => [button(name.replace('the ', ''), () => { open = null; kindle.size = n; changed(); }, n === kindle.size ? 'link' : ''), ' ']))
     : sentence('They are set in ', link(size, () => { open = {what: 'size'}; render(); }), ' type.'));
   lines.push(sentence('Their titles ', link('could be checked', checkTitles), '.'));
-  if (!kindle.reader) lines.push(sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.'));
-  else if (latest && latest.version !== kindle.installed) lines.push(sentence('A newer reader ', link('is waiting', () => install(() => api('/api/update', {}))), '.'));
-  else lines.push(sentence(kindle.installed === kindle.app ? 'Your reader and this app are ' : 'Your reader is ', link(named(kindle.installed || 'an early version'), checkUpdates), '.'));
-  if (latest && latest.app_behind) lines.push(sentence('This app ', link('can be renewed', updateApp), '.'));
+  // one sentence for the software, whatever its state
+  const behind = latest && latest.version !== kindle.installed;
+  lines.push(!kindle.reader ? sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.')
+    : behind ? sentence('A ', link('new edition', () => install(() => api('/api/update', {}))), ' of your reader awaits.')
+    : latest && latest.app_behind ? sentence('A ', link('new edition', updateApp), ' of this app awaits.')
+    : latest ? sentence('Your reader is ', link('up to date', checkUpdates), '.')
+    : sentence('Is your reader current? ', link('Ask', checkUpdates), '.'));
   const extra = el('div', {className: 'more'}, button(more ? 'less' : 'more', () => { more = !more; render(); }, 'text'));
   if (more) {
     extra.append(el('p', {}, button('look for updates', checkUpdates)),
       el('p', {}, button('install from a zip', () => $('zip').click())),
       kindle.backup ? el('p', {}, button('go back to the previous reader', () => install(() => api('/api/rollback', {})))) : '',
-      el('p', {}, button('quit', quit)));
+      el('p', {}, button('quit', quit)),
+      el('p', {textContent: 'Version ' + named(kindle.app || kindle.installed || 'unknown')}));
   }
   if (signin) extra.append(el('p', {textContent: 'Your repository is private. Paste a GitHub token that can read it:'}),
     el('p', {}, el('input', {id: 'token', type: 'password', autocomplete: 'off', placeholder: 'token, then Return',
       onkeydown: e => { if (e.key === 'Enter') saveToken(e.target.value); }})));
-  const own = kindle.app && kindle.app !== kindle.installed ? el('p', {className: 'own', textContent: 'This app is ' + named(kindle.app) + '.'}) : null;
-  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), own, extra)];
+  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), extra)];
 }
 function reviewPage() {
   return [...proposals.map(p => {
