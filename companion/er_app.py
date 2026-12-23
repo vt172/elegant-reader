@@ -206,6 +206,7 @@ class Companion:
         return {"books": sorted(books, key=lambda b: b["title"].lower()),
                 "sections": parse_sections(self._text(f"{DATA}/sections.txt")),
                 "authors": parse_authors(self._text(f"{DATA}/authors.txt")),
+                "focus": [t for t in self._text(f"{DATA}/focus.txt").splitlines() if t],
                 "size": int(size) if size.isdigit() else 22,
                 "folder": self._load("sync.json").get("folder", ""),
                 "installed": self._text(f"{APP}/VERSION").strip(),
@@ -302,6 +303,10 @@ class Companion:
         self.device.makedirs(DATA)
         if "sections" in plan:
             self._put_text(f"{DATA}/sections.txt", format_sections(plan["sections"]))
+        if "focus" in plan:
+            picked = [one_line(t) for t in plan["focus"] if one_line(t)][:4]
+            if picked or self.device.entry(f"{DATA}/focus.txt"):
+                self._put_text(f"{DATA}/focus.txt", "".join(f"{t}\n" for t in picked))
         if "authors" in plan:
             lines = "".join(f"{one_line(a)} | {one_line(w)}\n" for a, w in plan["authors"] if one_line(w))
             self._put_text(f"{DATA}/authors.txt", lines)
@@ -453,6 +458,9 @@ class Companion:
             for s in sections:
                 s["titles"] = [titles.get(t, t) for t in s["titles"]]
             self._put_text(f"{DATA}/sections.txt", format_sections(sections))
+        focus = self._text(f"{DATA}/focus.txt").splitlines()
+        if any(t in titles for t in focus):
+            self._put_text(f"{DATA}/focus.txt", "".join(f"{titles.get(t, t)}\n" for t in focus))
         lines = parse_authors(self._text(f"{DATA}/authors.txt"))
         if any(name in authors for name, _ in lines):
             merged = {}

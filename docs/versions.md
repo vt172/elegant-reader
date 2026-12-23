@@ -46,5 +46,6 @@ The name is part of `VERSION`.
 | 0.31 | Eliot | A section opens as its own page on the Kindle |
 | 0.32 | Faulkner | The book's title heads each reading page |
 | 0.33 | Goethe | An update button at the foot of the app |
+| 0.34 | Hardy | Focus: up to four books on the home page |
 
-Next: H.
+Next: I.

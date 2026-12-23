@@ -658,6 +658,31 @@ static int wrap(Ui *u, const char *s, float size, float max, char lines[][200], 
     }
     return n;
 }
+static void home_foot(Ui *u) {
+    float wa = tw(u, F_REGULAR, 19, "ALL BOOKS", .14f), ws = tw(u, F_REGULAR, 19, "SEARCH", .14f);
+    float left = 268 - (wa + 44 + ws) / 2;
+    T(u, left, 660, wa, F_REGULAR, 19, 0, LEFT, .14f, "ALL BOOKS");
+    T(u, left + wa, 660, 44, F_REGULAR, 19, 0, CENTER, 0, "\xC2\xB7");
+    T(u, left + wa + 44, 660, ws, F_REGULAR, 19, 0, LEFT, .14f, "SEARCH");
+    btn(u, left - 16, 644, wa + 38, 70, A_ALL, 0);
+    btn(u, left + wa + 22, 644, ws + 38, 70, A_SEARCH, 0);
+}
+/* The chosen books, and nothing else to tempt you. */
+static void draw_focus(Ui *u, LBook **books, int n, long now) {
+    T(u, 0, 44, 536, F_REGULAR, 19, 20, CENTER, .14f, "IN FOCUS");
+    float each = 132, top = 356 - n * each / 2;
+    for (int i = 0; i < n; i++) {
+        float y = top + i * each, size = n == 1 ? 60 : 40;
+        const char *name = lib_shown(books[i]->title);
+        while (size > 30 && tw(u, F_REGULAR, size, name, 0) > 440) size -= 2;
+        if (i) box(u, 208, y, 120, 1, INK);
+        T(u, 0, y + 22, 536, F_REGULAR, size, 56, CENTER, 0, fit(u, F_REGULAR, size, 0, name, 440));
+        char s[200];
+        snprintf(s, sizeof s, "%s, %s", books[i]->author, home_status(books[i], now));
+        T(u, 0, y + 86, 536, F_ITALIC, 22, 28, CENTER, 0, fit(u, F_ITALIC, 22, 0, s, 440));
+        btn(u, 30, y + 8, 476, each - 16, A_OPEN, book_index(u, books[i]));
+    }
+}
 static void draw_home(Ui *u) {
     long now = time(NULL);
     int n; LBook **v = sorted(u, cmp_recent, &n);
@@ -666,6 +691,16 @@ static void draw_home(Ui *u) {
     if (!n) {
         T(u, 0, 300, 536, F_ITALIC, 30, 0, CENTER, 0, "An empty shelf.");
         T(u, 0, 348, 536, F_REGULAR, 22, 0, CENTER, 0, "Copy EPUB books to the Kindle from your computer.");
+        free(v);
+        return;
+    }
+    LBook *held[4]; int k = 0;
+    for (int f = 0; f < u->lib.n_focus; f++)
+        for (int i = 0; i < n; i++)
+            if (!strcasecmp(v[i]->title, u->lib.focus[f])) { held[k++] = v[i]; break; }
+    if (k) {
+        draw_focus(u, held, k, now);
+        home_foot(u);
         free(v);
         return;
     }
@@ -695,13 +730,7 @@ static void draw_home(Ui *u) {
         T(u, 60, y + 7, 416, F_ITALIC, 22, 0, RIGHT, 0, st);
         btn(u, 60, y - 8, 416, 56, A_OPEN, book_index(u, v[i]));
     }
-    float wa = tw(u, F_REGULAR, 19, "ALL BOOKS", .14f), ws = tw(u, F_REGULAR, 19, "SEARCH", .14f);
-    float left = 268 - (wa + 44 + ws) / 2;
-    T(u, left, 660, wa, F_REGULAR, 19, 0, LEFT, .14f, "ALL BOOKS");
-    T(u, left + wa, 660, 44, F_REGULAR, 19, 0, CENTER, 0, "\xC2\xB7");
-    T(u, left + wa + 44, 660, ws, F_REGULAR, 19, 0, LEFT, .14f, "SEARCH");
-    btn(u, left - 16, 644, wa + 38, 70, A_ALL, 0);
-    btn(u, left + wa + 22, 644, ws + 38, 70, A_SEARCH, 0);
+    home_foot(u);
     free(v);
 }
 static void header(Ui *u) {

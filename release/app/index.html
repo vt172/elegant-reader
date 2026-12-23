@@ -38,6 +38,8 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .under{font-size:19px;color:var(--soft);min-height:26px}
 .gone .caps{text-decoration:line-through;color:var(--soft)}
 .row{cursor:pointer}
+.rest{margin-top:34px}
+.row.shut{cursor:default;opacity:.45}
 .says{font-style:italic}
 .head{padding:4px 0 18px}
 .row.book{user-select:none;-webkit-user-select:none}
@@ -147,6 +149,7 @@ function footer() {
   if (!text && dirty) text = [adds && count(adds, 'book') + ' waiting.', outs && count(outs, 'book') + ' to remove.']
     .filter(Boolean).join(' ') || 'Changes waiting.';
   if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
+    : tab === 'focus' ? count(focused().length, 'book') + ' in focus'
     : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
   const bar = kindle && !busy && !message && (tab === 'books' ? !reviewing && !viewingLocked : tab === 'sections' && inside !== null) ? selectionBar() : null;
   if (bar) $('message').replaceChildren(...bar.filter(Boolean));
@@ -263,6 +266,7 @@ function doublesPage() {
       const b = byId.get(id);
       if (b.token) staged = staged.filter(s => s !== b); else removed.add(b.path);
       const kept = byId.get(group.keep).title;              // the copy that stays takes its place in a section
+      if (b.title !== kept) kindle.focus = (kindle.focus || []).map(t => t === b.title ? kept : t);
       if (b.title !== kept) for (const sec of kindle.sections)
         sec.titles = [...new Set(sec.titles.map(t => t === b.title ? kept : t))];
     }
@@ -317,6 +321,30 @@ function sectionPage(s) {
     button('delete this section', () => { kindle.sections.splice(inside, 1); inside = null; chosen.clear(); changed(); }, 'quiet text')];
 }
 
+/* ---- focus: the few books the Kindle opens on ---- */
+const MOST = 4;
+function focused() {                       // the chosen ones that are still going to be there
+  const have = new Map(allBooks().filter(b => !removed.has(b.path)).map(b => [b.title, b]));
+  return [...new Set(kindle.focus || [])].map(t => have.get(t)).filter(Boolean).slice(0, MOST);
+}
+function focusPage() {
+  const held = focused(), full = held.length >= MOST;
+  const set = books => { kindle.focus = books.map(b => b.title); changed(); };
+  const line = (b, word, act) => el('div', {className: 'row book' + (act ? '' : ' shut'), tabIndex: act ? 0 : -1,
+    onclick: act, onkeydown: e => { if (e.key === 'Enter' && act) act(); }},
+    el('div', {className: 'caps', textContent: shown(b.title)}), el('div', {className: 'under', textContent: b.author}),
+    el('div', {className: 'where', textContent: word}));
+  const others = allBooks().filter(b => !removed.has(b.path) && !held.some(h => h.title === b.title))
+    .sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}));
+  return [el('div', {className: 'notice', textContent: !held.length ? 'Choose up to four books. Your Kindle will open on them, and on nothing else.'
+      : full ? 'Four books, the most there is room for. Take one out to choose another.'
+      : 'Your Kindle opens on these. Room for ' + words(MOST - held.length).toLowerCase() + ' more.'}),
+    kindle.reader && kindle.app && kindle.installed !== kindle.app
+      ? el('div', {className: 'notice', textContent: 'Your Kindle needs the newer reader to show these: send, then press update.'}) : null,
+    held.length ? el('div', {}, ...held.map(b => line(b, 'take out', () => set(held.filter(h => h !== b))))) : null,
+    el('div', {className: 'rest'}, ...others.map(b => line(b, '', full ? null : () => set([...held, b]))))];
+}
+
 /* ---- the Kindle, in sentences ---- */
 const SIZES = [[18, 'the smallest'], [20, 'small'], [22, 'medium'], [25, 'large'], [28, 'the largest']];
 const named = version => version.replace(/^([\d.]+) (.+)$/, '$1, “$2”');
@@ -363,11 +391,11 @@ function reviewPage() {
 
 function render() {
   if (document.activeElement && document.activeElement.matches('#page input') && !open) { footer(); return; }
-  $('tabs').replaceChildren(...['books', 'sections', 'kindle'].map(name =>
+  $('tabs').replaceChildren(...['books', 'focus', 'sections', 'kindle'].map(name =>
     el('button', {textContent: name, className: tab === name ? 'on' : '', type: 'button',
       onclick: () => { tab = name; open = null; inside = null; filing = false; chosen.clear(); message = busy ? message : ''; document.activeElement.blur(); render(); }})));
   const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
-    : tab === 'books' ? booksPage() : tab === 'sections' ? sectionsPage() : kindlePage();
+    : tab === 'books' ? booksPage() : tab === 'focus' ? focusPage() : tab === 'sections' ? sectionsPage() : kindlePage();
   $('page').replaceChildren(...page.filter(Boolean));
   footer();
 }
@@ -526,7 +554,7 @@ for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(ty
 });
 $('send').onclick = () => working('Sending. Leave the cable in…', async () => {
   kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
-    authors: kindle.authors, size: kindle.size});
+    authors: kindle.authors, size: kindle.size, focus: focused().map(b => b.title)});
   staged = []; removed = new Set(); dirty = false; edited = false; chosen.clear();
   message = 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);

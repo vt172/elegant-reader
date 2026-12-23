@@ -245,6 +245,24 @@ static void test_section_page(const Config *cfg, Canvas *c) {
     remove(path);
 }
 
+/* With books in focus the home page holds only those, and a tap opens one. */
+static void test_focus(const Config *cfg, Canvas *c) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/focus.txt", data);
+    FILE *f = fopen(path, "w");
+    fputs("Emma\nNo Such Book\nPersuasion\n", f);
+    fclose(f);
+    Library *l = xcalloc(sizeof *l);
+    lib_open(l, data, cfg->asset_dir);
+    OK(l->n_focus == 3);
+    free(l);
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 280);
+    ui_free(u);
+    remove(path);
+}
+
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
     Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
@@ -255,6 +273,8 @@ static void test_ui(const char *assets) {
     tap(u, &c, 180, 670); tap(u, &c, 210, 130); tap(u, &c, 310, 130); tap(u, &c, 420, 130);
     ui_free(u);
     cfg.books_dir = books;
+    test_focus(&cfg, &c);
+    remove(path);
     test_section_page(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);

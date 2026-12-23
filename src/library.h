@@ -17,6 +17,7 @@ typedef struct { char *name, *line; VEC(char *) titles; } Section;
 typedef struct {
     VEC(LBook) books;
     VEC(Section) sections;
+    char *focus[4]; int n_focus;          /* the books the home page is given over to */
     struct { char *name, *line; } authors[128]; int n_authors;
     char *stock[STAGES][LINES_PER_STAGE];
     int next_deal;

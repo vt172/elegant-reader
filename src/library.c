@@ -39,6 +39,18 @@ static void load_sections(Library *l, const char *dir) {
     }
     fclose(f);
 }
+/* focus.txt: one title per line, four at most */
+static void load_focus(Library *l, const char *dir) {
+    char path[1024], line[512];
+    snprintf(path, sizeof path, "%s/focus.txt", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (l->n_focus < 4 && fgets(line, sizeof line, f)) {
+        chomp(line);
+        if (line[0]) l->focus[l->n_focus++] = xstrdup(line);
+    }
+    fclose(f);
+}
 /* authors.txt: "Name | line" */
 static void load_authors(Library *l, const char *dir) {
     char path[1024], line[512];
@@ -108,6 +120,7 @@ void lib_open(Library *l, const char *data_dir, const char *asset_dir) {
     snprintf(l->retitled_path, sizeof l->retitled_path, "%s/retitled.txt", data_dir);
     load_stock(l, asset_dir);
     load_sections(l, data_dir);
+    load_focus(l, data_dir);
     load_authors(l, data_dir);
     load_state(l);
 }

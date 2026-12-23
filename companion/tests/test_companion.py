@@ -279,6 +279,19 @@ class Protected(unittest.TestCase):
         self.assertEqual(len(self.app.protected()["paths"]), 2)
 
 
+class Focus(unittest.TestCase):
+    setUp, device, put = Folder.setUp, Folder.device, Folder.put
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def test_four_at_most_and_they_follow_a_new_title(self):
+        self.put("documents/a.epub", epub("Old", "A"))
+        state = self.app.send({"focus": ["Old", "B", "C", "D", "E"]})
+        self.assertEqual(state["focus"], ["Old", "B", "C", "D"])
+        self.app._carry("documents/a.epub", {"Old": "New"}, {})
+        self.assertEqual(self.app.state()["focus"], ["New", "B", "C", "D"])
+        self.assertEqual(self.app.send({"focus": []})["focus"], [])
+
+
 class Series(unittest.TestCase):
     @staticmethod
     def found(**extra):
