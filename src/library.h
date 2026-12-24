@@ -6,6 +6,7 @@
 typedef enum { ST_NOT_STARTED, ST_BEGUN, ST_THIRD, ST_HALF, ST_NEARLY, ST_FINISHED, ST_AGAIN, ST_ASIDE } Stage;
 typedef struct {
     char *path, *title, *author;
+    char *by;                        /* the main author, as a reader would say it */
     int chapter, para, off;          /* reading position */
     int page, pages;                 /* 1-based page, 0 until first opened */
     int finishes, deal;              /* times finished; which set of stock lines */
@@ -36,4 +37,5 @@ int lib_wpm(const Library *l);
 /* "The Lord of the Rings, Book 2: The Two Towers" is shown as "LOR 02: The Two Towers".
    Only for drawing: the full title is still what a book is known and sorted by. */
 const char *lib_shown(const char *title);
+void lib_main_author(const char *author, const char *title, const Library *l, char *out, size_t max);
 const char *lib_author_line(const Library *l, const char *author);  /* custom line or NULL */

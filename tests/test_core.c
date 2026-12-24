@@ -271,7 +271,7 @@ static void test_many_by_one(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(&many);
     ui_draw(u, c);
     tap(u, c, 180, 670); tap(u, c, 210, 130);                 /* all books, by author */
-    for (int rule = 296; rule <= 662; rule += 122) OK(blank(c, rule - 5, rule - 1) && blank(c, rule + 2, rule + 8));
+    for (int top = 296; top <= 662; top += 122) OK(blank(c, top - 3, top + 6));    /* no block runs into the next */
     OK(blank(c, 712, 724));                                   /* nor below the page number */
     tap(u, c, 268, 190); tap(u, c, 268, 690);                 /* the author's own page, and its second */
     tap(u, c, 440, 40); tap(u, c, 268, 190); tap(u, c, 268, 200);   /* back, in again, and open a book */
@@ -358,6 +358,24 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     ui_free(u);
 }
 
+/* The author is one person, said the way a reader would say it. */
+static void test_main_author(void) {
+    static const char *t[][3] = {
+        {"Jane Austen", "Emma", "Jane Austen"},
+        {"Jung, C. G.", "Aion", "C. G. Jung"},
+        {"Jung, C. G., Hull, R. F.C., Adler, Gerhard", "Aion", "C. G. Jung"},
+        {"Read, Herbert, Jung, C. G., Hull, R. F.C.", "The Collected Works of C. G. Jung", "C. G. Jung"},
+        {"Le Guin, Ursula K.", "Tehanu", "Ursula K. Le Guin"},
+        {"Neil Gaiman, Terry Pratchett", "Good Omens", "Neil Gaiman"},
+        {"Kurt Vonnegut, Jr.", "Cat's Cradle", "Kurt Vonnegut"},
+    };
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) {
+        char out[96];
+        lib_main_author(t[i][0], t[i][1], NULL, out, sizeof out);
+        OK(!strcmp(out, t[i][2]));
+    }
+}
+
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
     Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
@@ -373,6 +391,7 @@ static void test_ui(const char *assets) {
     test_choose(&cfg, &c);
     remove(path);
     test_library_device(&cfg, &c);
+    test_main_author();
     remove(path);
     test_section_page(&cfg, &c);
     test_many_by_one(&cfg, &c);

@@ -189,7 +189,75 @@ static void scan(Library *l, const char *dir, int depth) {
     }
     closedir(d);
 }
-void lib_scan(Library *l, const char *dir) { scan(l, dir, 0); reread(l, dir); }
+/* An EPUB's author field may hold translators and editors, and "Last, First". */
+typedef struct { char name[96], last[64]; } Who;
+static bool suffix(const char *t) {
+    static const char *const w[] = {"Jr.", "Jr", "Sr.", "Sr", "II", "III", "IV", "PhD", "Ph.D.", "M.D.", "MD"};
+    for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (!strcasecmp(t, w[i])) return true;
+    return false;
+}
+/* "Le Guin" and "von Franz" are surnames; "Neil Gaiman" is a whole name. */
+static bool surname_only(const char *t) {
+    static const char *const p[] = {"le ", "la ", "de ", "del ", "della ", "da ", "di ", "du ", "van ", "von ", "der ", "st. "};
+    if (!strchr(t, ' ')) return true;
+    for (size_t i = 0; i < sizeof p / sizeof *p; i++) if (!strncasecmp(t, p[i], strlen(p[i]))) return true;
+    return false;
+}
+static int people(const char *author, Who *who, int most) {
+    char copy[512], *tok[24];
+    int n = 0, k = 0;
+    snprintf(copy, sizeof copy, "%s", author);
+    char *more = strpbrk(copy, ";&");                     /* those listed after are not the author */
+    if (more) *more = 0;
+    if ((more = strstr(copy, " and "))) *more = 0;
+    for (char *p = copy; p && n < 24;) {
+        char *comma = strchr(p, ',');
+        if (comma) *comma = 0;
+        while (*p == ' ') p++;
+        size_t len = strlen(p);
+        while (len && p[len - 1] == ' ') p[--len] = 0;
+        if (*p && !suffix(p)) tok[n++] = p;
+        p = comma ? comma + 1 : NULL;
+    }
+    bool pairs = n > 1 && n % 2 == 0 && surname_only(tok[0]);
+    for (int i = 0; i < n && k < most; i += pairs ? 2 : 1, k++) {
+        const char *space = strrchr(tok[i], ' ');
+        if (pairs) {
+            snprintf(who[k].name, sizeof who[k].name, "%s %s", tok[i + 1], tok[i]);
+            snprintf(who[k].last, sizeof who[k].last, "%s", tok[i]);
+        } else {
+            snprintf(who[k].name, sizeof who[k].name, "%s", tok[i]);
+            snprintf(who[k].last, sizeof who[k].last, "%s", space ? space + 1 : tok[i]);
+        }
+    }
+    return k;
+}
+static bool holds(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; n && *hay; hay++) if (!strncasecmp(hay, needle, n)) return true;
+    return false;
+}
+/* Of several: the one the title names, else the one with most books here, else the first. */
+void lib_main_author(const char *author, const char *title, const Library *l, char *out, size_t max) {
+    Who who[8];
+    int k = people(author, who, 8), best = 0, score = -1;
+    for (int i = 0; i < k && k > 1; i++) {
+        int s = holds(title, who[i].last) ? 100000 : 0;
+        for (int b = 0; l && b < l->books.n; b++) s += holds(l->books.d[b].author, who[i].last);
+        if (s > score) { score = s; best = i; }
+    }
+    snprintf(out, max, "%s", k ? who[best].name : author);
+}
+void lib_scan(Library *l, const char *dir) {
+    scan(l, dir, 0);
+    reread(l, dir);
+    for (int i = 0; i < l->books.n; i++) {
+        char name[96];
+        lib_main_author(l->books.d[i].author, l->books.d[i].title, l, name, sizeof name);
+        free(l->books.d[i].by);
+        l->books.d[i].by = xstrdup(name);
+    }
+}
 
 Stage lib_stage(const LBook *b, long now) {
     if (!b->opened || b->pages <= 0) return ST_NOT_STARTED;
