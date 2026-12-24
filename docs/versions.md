@@ -61,5 +61,6 @@ The name is part of `VERSION`.
 | 0.46 | Tolstoy | The device page is a tap away from every library page |
 | 0.47 | Updike | The library's top menu is the word Device, alone |
 | 0.48 | Voltaire | A new device screen; Close moves into the first page's top menu |
+| 0.48.1 | Voltaire | No line under the brightness slider |
 
 Next: W.

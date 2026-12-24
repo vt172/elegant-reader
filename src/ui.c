@@ -498,7 +498,6 @@ static void draw_device(Ui *u) {
     gfx_circle(u->c, (int)(x * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
     T(u, 60, 260, 60, F_ITALIC, 22, 30, LEFT, 0, "dim");
     T(u, 416, 260, 60, F_ITALIC, 22, 30, RIGHT, 0, "bright");
-    box(u, 208, 336, 120, 1, INK);
     toggle_row(u, 378, "Dark mode", u->dark, A_DARK);
     toggle_row(u, 450, "Airplane mode", d->airplane(), A_AIRPLANE);
     int battery = d->battery();
