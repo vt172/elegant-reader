@@ -308,6 +308,33 @@ static void test_focus(const Config *cfg, Canvas *c) {
     remove(path);
 }
 
+/* With nothing in focus the home page asks for books: tap them in the list, or find one by name. */
+static int focus_count(const Config *cfg) {
+    Library *l = xcalloc(sizeof *l);
+    lib_open(l, data, cfg->asset_dir);
+    int n = l->n_focus;
+    free(l);
+    return n;
+}
+static void test_choose(const Config *cfg, Canvas *c) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/focus.txt", data);
+    remove(path);
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 90, 530);                                       /* Choose a book */
+    tap(u, c, 200, 222); OK(focus_count(cfg) == 1);           /* a tap takes the first */
+    tap(u, c, 200, 222); OK(focus_count(cfg) == 0);           /* and another lets it go */
+    tap(u, c, 100, 152);                                      /* Find a title */
+    tap(u, c, 60, 35);                                        /* Back, to the list */
+    tap(u, c, 100, 152); tap(u, c, 138, 537);                 /* find "e" */
+    tap(u, c, 440, 700); tap(u, c, 200, 220); OK(focus_count(cfg) == 1);
+    tap(u, c, 90, 675);                                       /* Done */
+    tap(u, c, 268, 436); tap(u, c, 200, 274); OK(focus_count(cfg) == 2);   /* add another */
+    ui_free(u);
+    remove(path);
+}
+
 /* The device page is a tap on the top away from the library too, and leads back there. */
 static void test_library_device(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
@@ -333,6 +360,8 @@ static void test_ui(const char *assets) {
     cfg.books_dir = books;
     test_focus(&cfg, &c);
     remove(path);
+    test_choose(&cfg, &c);
+    remove(path);
     test_library_device(&cfg, &c);
     remove(path);
     test_section_page(&cfg, &c);
@@ -350,6 +379,7 @@ static void test_ui(const char *assets) {
     tap(u, &c, 60, 40);                                       /* back to search, within the book */
     tap(u, &c, 242, 537); tap(u, &c, 440, 700);               /* a letter with places: any passage, then more, then open one */
     tap(u, &c, 268, 690); tap(u, &c, 268, 236);
+    tap(u, &c, 90, 675);                                     /* the chooser: Done */
     tap(u, &c, 268, 30); tap(u, &c, 268, 30); tap(u, &c, 268, 668);   /* menu, contents, search */
     tap(u, &c, 60, 40); tap(u, &c, 268, 60);                  /* contents, back to the page */
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */

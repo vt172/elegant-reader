@@ -62,5 +62,6 @@ The name is part of `VERSION`.
 | 0.47 | Updike | The library's top menu is the word Device, alone |
 | 0.48 | Voltaire | A new device screen; Close moves into the first page's top menu |
 | 0.48.1 | Voltaire | No line under the brightness slider |
+| 0.49 | Woolf | With nothing in focus, one sentence asks for books; tap to choose them or find one by name; a new page when there are none |
 
-Next: W.
+Next: X.

@@ -12,12 +12,12 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -35,6 +35,7 @@ struct Ui {
     VEC(Button) buttons;
     bool quit, dark, dragging;
     bool bar;                              /* the top bar, over a library page */
+    bool choosing;                         /* search finds a book for focus, not to open */
     Screen under;                          /* where the device page was opened from */
     char query[64];
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
@@ -693,12 +694,33 @@ static int keep_focused(Ui *u, LBook **v, int n) {
             if (!used[f] && !strcasecmp(v[i]->title, u->lib.focus[f])) { used[f] = true; v[k++] = v[i]; break; }
     return k ? k : n;
 }
+/* The two pages that have only something to say: a headline ending in italic, and one thing to do. */
+static void statement(Ui *u, const char *a, const char *b, const char *c, const char *action, Action does) {
+    T(u, 60, 92, 440, F_REGULAR, 68, 76, LEFT, 0, a);
+    T(u, 60, 168, 440, F_REGULAR, 68, 76, LEFT, 0, b);
+    T(u, 60, 244, 440, F_ITALIC, 68, 76, LEFT, 0, c);
+    float w = T(u, 60, 512, 416, F_REGULAR, 32, 42, LEFT, 0, action);
+    box(u, 60, 558, w, 2, INK);
+    btn(u, 40, 494, 340, 94, does, 0);
+}
 static void draw_home(Ui *u) {
     long now = time(NULL);
     int n; LBook **v = sorted(u, cmp_recent, &n);
     if (!n) {
-        T(u, 0, 300, 536, F_ITALIC, 30, 0, CENTER, 0, "An empty shelf.");
-        T(u, 0, 348, 536, F_REGULAR, 22, 0, CENTER, 0, "Copy EPUB books to the Kindle from your computer.");
+        statement(u, "There is", "nothing to", "read.", "Close the reader", A_CLOSE);
+        T(u, 60, 364, 440, F_REGULAR, 25, 36, LEFT, 0, "Add books from your Mac");
+        T(u, 60, 400, 440, F_REGULAR, 25, 36, LEFT, 0, "with Elegant Reader.");
+        T(u, 60, 436, 440, F_ITALIC, 25, 36, LEFT, 0, "The shelf is being patient.");
+        T(u, 60, 574, 440, F_ITALIC, 20, 28, LEFT, 0, "and open it again once they arrive.");
+        free(v);
+        return;
+    }
+    const char *chosen[4];
+    if (!focused(u, chosen)) {
+        statement(u, "Nothing yet", "has your", "attention.", "Choose a book", A_CHOOSE);
+        T(u, 60, 376, 440, F_REGULAR, 25, 36, LEFT, 0, "Keep up to four books here.");
+        T(u, 60, 412, 440, F_ITALIC, 25, 36, LEFT, 0, "The others will pretend not to mind.");
+        home_foot(u);
         free(v);
         return;
     }
@@ -737,12 +759,20 @@ static void draw_home(Ui *u) {
         T(u, 60, y + 7, 416, F_ITALIC, 22, 0, RIGHT, 0, st);
         btn(u, 60, y - 8, 416, 56, A_OPEN, book_index(u, v[i]));
     }
+    int held = focused(u, chosen);
+    if (focus && held < 4 && u->lib.books.n > held) {       /* while a place is free */
+        float y = 426 + (held - 1) * 72;
+        float w = T(u, 0, y, 536, F_ITALIC, 22, 30, CENTER, 0, "add another");
+        box(u, 268 - w / 2, y + 33, w, 1, INK);
+        btn(u, 168, y - 8, 200, 56, A_CHOOSE, 0);
+    }
     home_foot(u);
     free(v);
 }
 static void header(Ui *u) {
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Library");
-    btn(u, 30, 0, 140, 66, A_HOME, 0);
+    bool back = u->choosing && u->screen != S_CHOOSE;   /* a search on the way to choosing */
+    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, back ? "Back" : "Library");
+    btn(u, 30, 0, 140, 66, back ? A_CHOOSE : A_HOME, 0);
 }
 static void all_frame(Ui *u) {
     header(u);
@@ -953,6 +983,35 @@ static void draw_section(Ui *u) {                     /* or an author's books, o
 }
 
 /* A held book: keep it in focus, or let it go. */
+/* Here a tap is enough to give a book its place. */
+static void draw_choose(Ui *u) {
+    int n; LBook **v = sorted(u, cmp_title, &n);
+    const char *titles[4];
+    int held = focused(u, titles);
+    if (!held) header(u);                        /* back, until there is something to be done with */
+    T(u, 60, 76, 440, F_REGULAR, 40, 50, LEFT, 0, "Choose up to four.");
+    if (held == 4) T(u, 60, 134, 440, F_ITALIC, 24, 34, LEFT, 0, "Four is all. Tap one to let it go.");
+    else {                                       /* quicker than twenty pages of titles */
+        float w = T(u, 60, 134, 300, F_ITALIC, 24, 34, LEFT, 0, "Find a title");
+        box(u, 60, 170, w, 1, INK);
+        btn(u, 40, 126, 260, 56, A_FIND, 0);
+    }
+    int pages = clamp_page(&u->view_page, (n + 7) / 8);
+    for (int i = u->view_page * 8, r = 0; i < n && r < 8; i++, r++) {
+        float y = 200 + r * 54;
+        bool in = in_focus(titles, held, v[i]->title) >= 0;
+        T(u, 60, y, 380, in ? F_ITALIC : F_REGULAR, 28, 44, LEFT, 0, fit(u, in ? F_ITALIC : F_REGULAR, 28, 0, lib_shown(v[i]->title), 370));
+        if (in) T(u, 436, y, 40, F_REGULAR, 26, 44, RIGHT, 0, "\xE2\x9D\xA6");
+        btn(u, 40, y - 4, 456, 54, A_TAKE, book_index(u, v[i]));
+    }
+    if (held) {
+        float w = T(u, 60, 652, 200, F_REGULAR, 32, 42, LEFT, 0, "Done");
+        box(u, 60, 698, w, 2, INK);
+        btn(u, 40, 640, 140, 80, A_HOME, 0);
+    }
+    if (pages > 1) { of_pages(u, u->view_page, pages, 664); btn(u, 190, 650, 236, 70, A_MORE, 0); }
+    free(v);
+}
 static void draw_pick(Ui *u) {
     LBook *b = &u->lib.books.d[u->pick];
     const char *titles[4];
@@ -1015,11 +1074,14 @@ static void draw_found(Ui *u) {
     for (int i = 0; i < n; i++)
         if (matches(v[i]->title, u->query) || matches(v[i]->author, u->query)) v[hits++] = v[i];
     int pages = clamp_page(&u->found_page, (hits + 4) / 5);
+    const char *titles[4];
+    int held = u->choosing ? focused(u, titles) : 0;
     for (int i = u->found_page * 5, r = 0; i < hits && r < 5; i++, r++) {
         float y = 198 + r * 84;
-        T(u, 56, y, 424, F_REGULAR, 30, 38, LEFT, 0, fit(u, F_REGULAR, 30, 0, lib_shown(v[i]->title), 424));
+        T(u, 56, y, 424, F_REGULAR, 30, 38, LEFT, 0, fit(u, F_REGULAR, 30, 0, lib_shown(v[i]->title), held ? 380 : 424));
         T(u, 56, y + 40, 424, F_ITALIC, 22, 0, LEFT, 0, v[i]->author);
-        btn(u, 56, y - 4, 424, 76, A_OPEN, book_index(u, v[i]));
+        if (held && in_focus(titles, held, v[i]->title) >= 0) T(u, 440, y, 40, F_REGULAR, 26, 38, RIGHT, 0, "\xE2\x9D\xA6");
+        btn(u, 56, y - 4, 424, 76, u->choosing ? A_TAKE : A_OPEN, book_index(u, v[i]));
     }
     if (!hits) T(u, 56, 198, 424, F_ITALIC, 24, 38, LEFT, 0, "Nothing by that name.");
     if (pages > 1) { of_pages(u, u->found_page, pages, 678); btn(u, 150, 664, 236, 60, A_MORE, 0); }
@@ -1158,7 +1220,7 @@ static void draw_bar(Ui *u) {
     }
 }
 static bool library_page(Screen s) {
-    return s == S_HOME || s == S_ALL || s == S_SECTION || s == S_SEARCH || s == S_FOUND || s == S_PICK;
+    return s == S_HOME || s == S_ALL || s == S_SECTION || s == S_SEARCH || s == S_FOUND || s == S_PICK || s == S_CHOOSE;
 }
 void ui_draw(Ui *u, Canvas *c) {
     u->c = c;
@@ -1170,6 +1232,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_ALL: draw_all(u); break;
     case S_SECTION: draw_section(u); break;
     case S_PICK: draw_pick(u); break;
+    case S_CHOOSE: draw_choose(u); break;
     case S_SEARCH: draw_search(u); break;
     case S_FOUND: draw_found(u); break;
     case S_PASSAGES: draw_passages(u); break;
@@ -1182,7 +1245,10 @@ void ui_draw(Ui *u, Canvas *c) {
     }
     if (u->bar) draw_bar(u);
 }
-static Refresh go(Ui *u, Screen s) { u->screen = s; return R_PAGE; }
+static Refresh go(Ui *u, Screen s) {
+    if (s == S_HOME) u->choosing = false;
+    u->screen = s; return R_PAGE;
+}
 
 static Refresh act(Ui *u, Action a, int arg) {
     Device *d = &u->cfg.dev;
@@ -1195,6 +1261,22 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_SECTION: u->author = -1; u->section = arg; u->section_page = 0; return go(u, S_SECTION);
     case A_SECTIONS: return go(u, S_ALL);            /* back to the page of sections or authors you left */
     case A_UNPICK: return go(u, u->from);
+    case A_CHOOSE: u->choosing = true; u->view_page = 0; return go(u, S_CHOOSE);
+    case A_FIND: u->query[0] = 0; u->found_page = 0; u->in_book = false; return go(u, S_SEARCH);
+    case A_TAKE: {
+        const char *titles[5];
+        int n = focused(u, titles), at = in_focus(titles, n, u->lib.books.d[arg].title);
+        if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); n--; }
+        else if (n < 4) titles[n++] = u->lib.books.d[arg].title;
+        lib_set_focus(&u->lib, titles, n);
+        if (u->screen != S_CHOOSE) {                  /* found by name: show it in its place in the list */
+            int count; LBook **v = sorted(u, cmp_title, &count);
+            for (int i = 0; i < count; i++) if (book_index(u, v[i]) == arg) u->view_page = i / 8;
+            free(v);
+            return go(u, S_CHOOSE);
+        }
+        return R_PAGE;
+    }
     case A_FOCUS: {
         const char *titles[5];
         int n = focused(u, titles), at = in_focus(titles, n, u->lib.books.d[u->pick].title);
@@ -1297,7 +1379,7 @@ Refresh ui_event(Ui *u, Event e) {
             u->bar = false;
             if (u->screen == S_READ) return turn(u, dir);
             if (u->screen == S_CONTENTS) { u->contents_page += dir; return R_PAGE; }
-            if (u->screen == S_ALL) { u->view_page += dir; return R_PAGE; }
+            if (u->screen == S_ALL || u->screen == S_CHOOSE) { u->view_page += dir; return R_PAGE; }
             if (u->screen == S_SECTION) { u->section_page += dir; return R_PAGE; }
             if (u->screen == S_FOUND) { u->found_page += dir; return R_PAGE; }
             if (u->screen == S_PASSAGES) { u->passage_page += dir; return R_PAGE; }

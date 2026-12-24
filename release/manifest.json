@@ -1,9 +1,9 @@
 {
- "version": "0.48.1 Voltaire",
- "notes": "No line under the brightness slider.",
+ "version": "0.49 Woolf",
+ "notes": "A new page for when nothing is in focus, and a simple way to choose books.",
  "files": {
-  "documents/elegant-reader.sh": "28062bab378ffe283b8eb1226b00d75ad8a8a5217783c01c763d1c541e8ca24d",
-  "extensions/elegant-reader/VERSION": "ad2472cea51e41d79b742adc8bd2ccd0a64231ad618186b32260c023f53f2366",
+  "documents/elegant-reader.sh": "d8e917a2d9300c5744602b6434b687adc041df79ad777256984696e2156fca0f",
+  "extensions/elegant-reader/VERSION": "de35d957cc57ea1776f2b444a3e193225d88f937efbc1f0043c951c006340e68",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "3acdee61b325fe47c6da3bf5cb62fbefd202fc980961905ddb0cb639ee855f42",
+  "extensions/elegant-reader/elegant-reader": "d2fad2800f6e33ac36e13fce74c8cbabaecca3009f2b0087cab96e9ab5ea13d5",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
  },
@@ -20,7 +20,7 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "ad2472cea51e41d79b742adc8bd2ccd0a64231ad618186b32260c023f53f2366",
+  "VERSION": "de35d957cc57ea1776f2b444a3e193225d88f937efbc1f0043c951c006340e68",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "cc377c113c6b627278f2e033d50a8c92a400adc7d9b7ca4a3a828bd03462bcf9",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",

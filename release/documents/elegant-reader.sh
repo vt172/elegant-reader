@@ -1,5 +1,5 @@
 #!/bin/sh
-# Name: Elegant Reader 0.48.1 Voltaire
+# Name: Elegant Reader 0.49 Woolf
 # Author: vt172
 # A library entry that opens the reader without KUAL (needs sh_integration,
 # which the jailbreak's Universal Hotfix installs).
