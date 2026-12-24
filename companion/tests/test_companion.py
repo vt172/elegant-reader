@@ -349,6 +349,10 @@ class Away(unittest.TestCase):
 
 
 class Release(unittest.TestCase):
+    def test_the_app_accepts_every_file_in_the_release(self):
+        with open(os.path.join(er_app.HERE, "..", "release", "manifest.json"), encoding="utf-8") as f:
+            self.assertEqual(set(json.load(f)["app"]), set(er_app.APP_FILES))
+
     def test_the_newest_commit_is_read_from_gits_list(self):
         sha = "b36a34aaa06a6c1855cddd1b162239eeec845bc7"
         refs = f"001e# service=git-upload-pack\n00000159{sha} HEAD\x00caps\n003d{sha} refs/heads/main\n0000"
