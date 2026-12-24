@@ -124,7 +124,7 @@ def parse_reading(text, stock, now):
         words = lines[stage] if stage < len(lines) else []
         at = (deal * 7 + stage * 3) % 25
         out[f[1].partition("/mnt/us/")[2] or f[1]] = {
-            "opened": opened, "page": page, "status": STATUS[stage], "quote": f[12] if opened else "",
+            "opened": opened, "page": page, "pages": pages, "status": STATUS[stage], "quote": f[12] if opened else "",
             "line": words[at] if at < len(words) else ""}
     return out
 
@@ -240,8 +240,8 @@ class Companion:
             return self._state()
 
     def _state(self):
-        cache, books = self._load("books.json"), []
-        reading = parse_reading(self._text(f"{DATA}/state.tsv"), self._text(f"{APP}/assets/stock-lines.txt"), time.time())
+        cache, books, present = self._load("books.json"), [], {}
+        reading = self._reading()
         for path, e in self._books():
             key = f"{path}:{e['size']}"
             if key not in cache:           # fetch each book once to learn its title
@@ -250,7 +250,8 @@ class Companion:
                 cache[key] = book_meta(local, e["name"])
             books.append({"path": path, "title": cache[key][0], "author": cache[key][1], "size": e["size"],
                           **reading.get(path, {})})
-        self._save("books.json", cache)
+            present[key] = cache[key]
+        self._save("books.json", present)       # only what is there now: an old name must not be found again
         size = self._text(f"{DATA}/size.txt").strip()
         shelf = {"books": sorted(books, key=lambda b: b["title"].lower()),
                 "sections": parse_sections(self._text(f"{DATA}/sections.txt")),
@@ -265,6 +266,16 @@ class Companion:
                 "backup": os.path.exists(os.path.join(HOME, "backup", "elegant-reader"))}
         self._save("shelf.json", shelf)         # what to show while the Kindle is away
         return shelf
+
+    def _reading(self):
+        return parse_reading(self._text(f"{DATA}/state.tsv"), self._text(f"{APP}/assets/stock-lines.txt"), time.time())
+
+    def reading(self):
+        """Only what reading changes, so that an open page can ask often."""
+        self._need_device()
+        with self._batch():
+            return {"books": self._reading(),
+                    "focus": [t for t in self._text(f"{DATA}/focus.txt").splitlines() if t]}
 
     def shelf(self):
         """The Kindle as it was last seen; {} if it never has been."""
@@ -512,6 +523,7 @@ class Companion:
                 failed.append(f"{book['title']}: {e}")
                 continue
             done.append(path)
+            self._renamed(path, os.path.getsize(new), title, author)
             if title != book["title"]:
                 titles[book["title"]] = title
             if author != book["author"]:
@@ -520,6 +532,14 @@ class Companion:
         out = self.state()
         out.update(changed=len(done), failed=failed)
         return out
+
+    def _renamed(self, path, size, title, author):
+        """A rewritten book can keep its size to the byte, so its size cannot tell us of the new
+        name: note it here. And you chose that name, so the catalogue is not asked about it."""
+        cache = {k: v for k, v in self._load("books.json").items() if k.rpartition(":")[0] != path}
+        cache[f"{path}:{size}"] = [title, author]
+        self._save("books.json", cache)
+        self.dismiss(title, author)
 
     def _carry(self, path, titles, authors):
         """Run after each book, so a pulled cable leaves nothing behind."""
@@ -746,6 +766,8 @@ def make_server(companion, key, port=0):
                 with companion.lock:
                     if route == ("GET", "/api/state"):
                         out = companion.state()
+                    elif route == ("GET", "/api/reading"):
+                        out = companion.reading()
                     elif route == ("POST", "/api/stage"):
                         out = companion.stage(query["name"][0], body)
                     elif route == ("POST", "/api/send"):

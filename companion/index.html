@@ -11,7 +11,7 @@
 :root{--paper:#f7f4ee;--ink:#161616;--soft:#6d6a63;--rule:#d9d4c8;--pick:#ebe6da}
 @media (prefers-color-scheme:dark){:root{--paper:#171614;--ink:#eae6dd;--soft:#9d988d;--rule:#38352e;--pick:#2b2923}}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--paper);color:var(--ink);font:22px/1.35 ER,Garamond,Georgia,serif;text-align:center;padding:0 24px 130px}
+body{background:var(--paper);color:var(--ink);font:22px/1.35 ER,Garamond,Georgia,serif;text-align:center;padding:0 24px 88px}
 header{position:sticky;top:0;z-index:1;background:var(--paper);margin:0 -24px;padding:18px 24px 0}
 header h1{font-weight:400;font-size:36px}
 nav{display:flex;justify-content:center;gap:44px;margin:6px 0 0;padding-bottom:14px}
@@ -63,6 +63,13 @@ footer>div{position:relative}
 #renew{position:absolute;right:0;top:14px;font-size:17px;color:var(--soft)}
 #send:disabled{color:var(--soft);border-color:transparent;cursor:default}
 #send{font-style:normal;color:var(--ink);border-bottom:2px solid var(--ink);margin-left:14px}
+/* books: a page of them at a time, as many as the window holds */
+.adding{display:flex;justify-content:center;align-items:baseline;gap:18px;padding:2px 0 18px;font-size:19px;color:var(--soft)}
+.adding i{font-size:18px}
+.boxed{border:1px solid var(--ink);border-radius:3px;color:var(--ink);font-size:21px;padding:5px 22px 7px}
+.boxed:hover{background:var(--ink);color:var(--paper)}
+.pager{display:flex;justify-content:center;align-items:baseline;gap:26px;height:48px;padding-top:12px;font-style:italic}
+.pager span{min-width:130px}
 /* focus: the Kindle's title page */
 .opening{padding:14px 0 28px}
 .opening .by{font-size:20px;letter-spacing:.14em;text-transform:uppercase}
@@ -70,14 +77,18 @@ footer>div{position:relative}
 .opening h2.long{font-size:min(56px,10vw)}
 .opening .leaf{font-size:28px}
 .opening p{font-style:italic;font-size:26px;line-height:1.5;margin:14px auto 12px;max-width:500px;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.says .quiet{position:absolute;margin:3px 0 0 14px}         /* beside the line, which stays centred */
-.alone .quiet{position:static;margin:0}
-@media (max-width:760px){.says .quiet{position:static;display:block;margin:0 auto}}
+.says>.quiet{position:absolute;margin:3px 0 0 14px;color:var(--soft);font-size:18px;white-space:nowrap}         /* beside the line, which stays centred */
+.alone>.quiet{position:static;margin:0}
+@media (max-width:760px){.says>.quiet{position:static;display:block;margin:0 auto}}
 .others{width:560px;max-width:100%;margin:0 auto}
 .others::before{content:"";display:block;width:140px;border-top:1px solid var(--ink);margin:0 auto 22px}
 .others>div{padding:9px 0}
 .others .name{display:block;font-size:32px;line-height:1.2;overflow-wrap:anywhere}
 .others .says{font-size:20px}
+@media (max-height:900px) and (min-width:761px){       /* the app's usual window: four books without scrolling */
+.opening{padding:0 0 20px}.opening h2{font-size:64px;margin:2px auto}.opening h2.long{font-size:42px}
+.opening .leaf{font-size:24px;line-height:1.1}.opening p{font-size:23px;line-height:1.35;margin:8px auto}
+.others::before{margin-bottom:10px}.others>div{padding:4px 0}.others .name{font-size:28px}}
 .over{outline:1px solid var(--ink);outline-offset:-10px}
 input[type=file]{display:none}
 </style>
@@ -229,14 +240,16 @@ function selectionBar() {
 document.addEventListener('keydown', e => {
   const onList = tab === 'books' || (tab === 'sections' && inside !== null);
   if (!onList || e.target.matches('input')) return;
+  if (tab === 'books' && $('list') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); return turnTo(leaf + (e.key === 'ArrowRight' ? 1 : -1)); }
   if (e.key === 'Escape') chosen.size || tab === 'books' ? letGo() : enter(null);
   if (e.key === 'a' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); chosen = new Set(listed.map(idOf)); render(); }
 });
 
 function booksPage() {
   const books = allBooks();
-  const add = button(books.length ? 'add a book' : 'choose one', () => $('add').click(), 'text');
-  if (!books.length) return [el('div', {className: 'empty', textContent: 'Drop a book or a folder anywhere.'}), add];
+  const add = el('div', {className: 'adding'}, button('+ add books', () => $('add').click(), 'boxed'),
+    el('i', {textContent: 'or drop them, or a whole folder, anywhere here'}));
+  if (!books.length) return [el('div', {className: 'empty', textContent: 'No books yet.'}), add];
   if (viewingLocked && lockedBooks().length) return lockedPage();
   if (viewingTitles && proposals.length) return reviewPage();
   if (reviewing && doubles.length) return doublesPage();
@@ -250,8 +263,27 @@ function booksPage() {
     link('have a look', () => { viewingLocked = true; render(); })) : null;
   const better = proposals.length ? el('div', {className: 'notice'}, count(proposals.length, 'title') + ' could be better. ',
     link('have a look', () => { viewingTitles = true; render(); })) : null;
-  return [barred, notice, better, el('div', {}, ...listed.map(bookRow)), add];
+  const pages = Math.ceil(listed.length / fits);
+  leaf = Math.max(0, Math.min(leaf, pages - 1));
+  return [add, barred, notice, better, el('div', {id: 'list'}, ...listed.slice(leaf * fits, (leaf + 1) * fits).map(bookRow)),
+    pages > 1 ? el('div', {className: 'pager'}, turner('previous', -1, leaf > 0),
+      el('span', {textContent: words(leaf + 1).toLowerCase() + ' of ' + words(pages).toLowerCase()}), turner('next', 1, leaf < pages - 1)) : null];
 }
+/* Nothing scrolls: a page holds as many books as there is room for between its top and the foot. */
+let leaf = 0, fits = 10;
+const turner = (name, by, there) => { const b = button(name, () => turnTo(leaf + by)); b.disabled = !there; return b; };
+function turnTo(n) { leaf = n; anchor = null; render(); scrollTo(0, 0); }
+function refit() {
+  const list = $('list'), row = list && list.firstElementChild;
+  if (!row) return false;
+  const room = innerHeight - parseFloat(getComputedStyle(document.body).paddingBottom) - 48 - (list.getBoundingClientRect().top + scrollY);
+  const now = Math.max(4, Math.floor(room / row.getBoundingClientRect().height));
+  if (now === fits) return false;
+  leaf = Math.floor(leaf * fits / now);          // stay by the same books
+  fits = now;
+  return true;
+}
+addEventListener('resize', () => { if (tab === 'books' && refit()) repaint(); });
 
 /* ---- copy-protected books: listed, and removed only if you say so ---- */
 const lockedBooks = () => kindle ? kindle.books.filter(b => locked.includes(b.path) && !removed.has(b.path)) : [];
@@ -393,7 +425,8 @@ const lastRead = (a, b) => (b.opened || 0) - (a.opened || 0)
   || shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'});
 function focusPage() {
   const held = focused(), [first, ...rest] = [...held].sort(lastRead);
-  const out = b => button('remove', () => setFocus(held.filter(h => h !== b)), 'quiet');
+  const out = b => el('span', {className: 'quiet'}, b.page ? 'page ' + b.page + (b.pages ? ' of ' + b.pages : '') + ' · ' : '',
+    button('remove', () => setFocus(held.filter(h => h !== b)), 'quiet'));
   const go = () => { tab = 'books'; chosen.clear(); message = ''; render(); scrollTo(0, 0); };
   return [kindle.reader && kindle.app && kindle.installed !== kindle.app
       ? el('div', {className: 'notice', textContent: 'Your Kindle needs the newer reader to show these: press update.'}) : null,
@@ -474,6 +507,7 @@ function render() {
   const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
     : tab === 'books' ? booksPage() : tab === 'focus' ? focusPage() : tab === 'sections' ? sectionsPage() : kindlePage();
   $('page').replaceChildren(...page.filter(Boolean));
+  if (kindle && tab === 'books' && refit()) $('page').replaceChildren(...booksPage().filter(Boolean));
   footer();
 }
 
@@ -490,7 +524,7 @@ async function addFiles(files) {
   const have = new Set(kindle.books.map(b => b.path.split('/').pop() + ':' + b.size));
   const books = epubs.filter(f => !have.has(f.name + ':' + f.size));    // no need to send those again
   if (!books.length) return say('The Kindle already has all of those.');
-  tab = 'books';
+  tab = 'books'; leaf = 0;                 // the new ones come first
   await working('Reading your books…', async () => {
     const skipped = [];
     for (const [i, f] of books.entries()) {
@@ -526,7 +560,7 @@ const sync = () => working('Comparing the folder with the Kindle…', async () =
   staged = staged.filter(b => !names.has(b.file)).concat(out.add);
   for (const path of out.remove) removed.add(path);
   const any = out.add.length + out.remove.length;
-  if (any) { dirty = true; tab = 'books'; }
+  if (any) { dirty = true; tab = 'books'; leaf = 0; }
   message = (any ? out.add.length + ' to add, ' + out.remove.length + ' to remove.' : 'The Kindle already matches the folder.')
     + (out.skipped.length ? ' ' + out.skipped.join(' ') : '');
 });
@@ -535,10 +569,12 @@ function applyTitles() {
   if (dirty) return say('Send your changes first.');
   if (!picked.length) return say('Choose at least one.');
   working('Rewriting your books. Leave the cable in…', async () => {
+    ++checkRun; checking = null;               // a check still under way knows only the old names
+    setTimeout(check, 100);                    // it waits for this to finish, however this ends
+    proposals = []; viewingTitles = false;
     const out = await api('/api/retitle', picked.map(({path, title, author}) => ({path, title, author})));
-    kindle = out; proposals = []; viewingTitles = false;
+    kindle = out;
     message = 'Changed ' + out.changed + '. ' + (out.failed.length ? 'Left as they were: ' + out.failed.join('; ') : 'You can unplug the Kindle.');
-    setTimeout(check);
   });
 }
 function checkUpdates() {
@@ -623,6 +659,17 @@ $('send').onclick = () => working('Sending. Leave the cable in…', async () => 
 });
 /* The Kindle can change the focus list too: coming back to the window reads it again. */
 window.addEventListener('focus', () => { if (kindle && !away && !dirty && !busy && !chosen.size && !viewingTitles) load().then(render, () => {}); });
+/* The Kindle can be read while it is plugged in: follow along. */
+async function follow() {
+  if (!kindle || away || busy || document.hidden) return;
+  const fresh = await api('/api/reading');
+  if (!kindle || busy) return;
+  const was = JSON.stringify([kindle.books, kindle.focus]);
+  kindle.books = kindle.books.map(({path, title, author, size}) => ({path, title, author, size, ...fresh.books[path]}));
+  if (!focusEdited) kindle.focus = fresh.focus;
+  if (JSON.stringify([kindle.books, kindle.focus]) !== was) repaint();
+}
+setInterval(() => follow().catch(() => {}), 20000);
 setInterval(() => api('/api/progress').catch(() => {}), 30000);   // an open page keeps the app running
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 /* Look for a newer version once, quietly, when the page opens. */

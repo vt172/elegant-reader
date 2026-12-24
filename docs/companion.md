@@ -43,8 +43,9 @@ A change to `app.swift` or to `Info.plist` still needs `make_app.sh`.
 ## The three pages
 
 *focus* shows the Kindle's first page as it will look: the book last read as a title page, the others
-beneath, each with its stock line. That comes from the reader's `state.tsv`, which is only ever read.
-*books* lists titles; clicking selects one or several (Shift for a run), and the foot of the page offers *file under…* and *remove*.
+beneath, each with its stock line. That comes from the reader's `state.tsv`, which is only ever read,
+and looked at again every twenty seconds while the Kindle is plugged in.
+*books* shows as many titles as the window holds, page by page (← and → turn them); clicking selects one or several (Shift for a run), and the foot of the page offers *file under…* and *remove*.
 *sections* is edited in place. *kindle* says in sentences what can be changed: the folder, type
 size, titles and reader, with rarer things under *more*. A book or folder can be dropped anywhere,
 and *send to Kindle* appears only when something is waiting.

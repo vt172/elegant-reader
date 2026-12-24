@@ -309,6 +309,10 @@ class Reading(unittest.TestCase):
         self.assertEqual(got["documents/c"]["line"], "2-13")
         self.put("elegant-reader/state.tsv", row("old.epub", 30, 100, 0, 5).encode())
         self.assertEqual(self.app.state()["books"][0]["page"], 30)
+        self.put("elegant-reader/state.tsv", row("old.epub", 31, 100, 0, 6).encode())
+        self.put("elegant-reader/focus.txt", b"Emma\n")
+        seen = self.app.reading()                            # the quick look an open page takes
+        self.assertEqual((seen["books"]["documents/old.epub"]["page"], seen["focus"]), (31, ["Emma"]))
 
 
 class Cached(unittest.TestCase):
@@ -327,6 +331,27 @@ class Cached(unittest.TestCase):
         self.assertEqual(asked, ["Mort"])
         self.app.dismiss("Mort", "Terry Pratchett")
         self.assertIsNone(self.app.lookup("documents/a.epub")["match"])
+
+    def test_a_rewritten_book_is_known_by_its_new_name(self):
+        """Even when the file keeps its size to the byte, and whatever the catalogue thinks of the name."""
+        self.put("documents/a.epub", epub("Old Name", "A B"))
+        self.put("extensions/elegant-reader/VERSION", b"0.43 Quasimodo")
+        self.app.state()
+        real = er_meta.lookup, er_meta.rewrite_epub
+        self.addCleanup(lambda: (setattr(er_meta, "lookup", real[0]), setattr(er_meta, "rewrite_epub", real[1])))
+        er_meta.lookup = lambda t, a: {"title": "Series, Book 1: " + t, "author": a, "sure": True}
+        def same_size(old, new, title, author):
+            data = epub(title, author)
+            with open(new, "wb") as f:
+                f.write(data)
+        er_meta.rewrite_epub = same_size
+        self.assertEqual(self.app.lookup("documents/a.epub")["match"]["title"], "Series, Book 1: Old Name")
+        size = os.path.getsize(f"{self.k}/documents/a.epub")
+        out = self.app.retitle([{"path": "documents/a.epub", "title": "New Name", "author": "A B"}])
+        self.assertEqual(os.path.getsize(f"{self.k}/documents/a.epub"), size)
+        self.assertIn("New Name", [b["title"] for b in out["books"]])
+        self.assertIsNone(self.app.lookup("documents/a.epub")["match"])        # you chose it: not asked again
+        self.assertEqual(sum(k.startswith("documents/a.epub:") for k in self.app._load("books.json")), 1)
 
     def test_protection_is_checked_a_little_at_a_time(self):
         self.put("documents/a.epub", epub("A", "A"))
