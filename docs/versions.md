@@ -55,5 +55,6 @@ The name is part of `VERSION`.
 | 0.40 | Nabokov | Updates no longer run into GitHub's hourly limit |
 | 0.41 | Orwell | An update takes every file from one and the same release |
 | 0.42 | Proust | Each section shows its line under its name |
+| 0.43 | Quasimodo | Focus looks like the library's first page, with its witty lines; the recent tab speaks plainly; an author with many books has a page |
 
-Next: Q.
+Next: R.

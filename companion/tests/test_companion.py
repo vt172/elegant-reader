@@ -292,6 +292,25 @@ class Focus(unittest.TestCase):
         self.assertEqual(self.app.send({"focus": []})["focus"], [])
 
 
+class Reading(unittest.TestCase):
+    setUp, device, put = Folder.setUp, Folder.device, Folder.put
+    make = staticmethod(er_mtp.FolderDevice)
+
+    def test_the_place_in_each_book_comes_from_the_reader(self):
+        def row(name, page, pages, finishes, opened, quote=""):
+            return f"book\t/mnt/us/documents/{name}\tT\tA\t0\t0\t0\t{page}\t{pages}\t{finishes}\t1\t{opened}\t{quote}\n"
+        now = 10_000_000
+        stock = "".join(f"# S{s}\n" + "".join(f"{s}-{i}\n" for i in range(25)) for s in range(8))
+        got = er_app.parse_reading("stats\t1\t2\t3\nbook\tshort\n" + row("a", 0, 0, 0, 0) + row("b", 19, 100, 0, now)
+            + row("c", 44, 100, 0, now) + row("d", 75, 100, 0, now, "So it goes.") + row("e", 76, 100, 0, now)
+            + row("f", 100, 100, 1, now) + row("g", 100, 100, 2, now) + row("h", 50, 100, 0, now - 31 * 86400), stock, now)
+        self.assertEqual([got[f"documents/{n}"]["status"] for n in "abcdefgh"], list(er_app.STATUS))
+        self.assertEqual(got["documents/d"]["quote"], "So it goes.")
+        self.assertEqual(got["documents/c"]["line"], "2-13")
+        self.put("elegant-reader/state.tsv", row("old.epub", 30, 100, 0, 5).encode())
+        self.assertEqual(self.app.state()["books"][0]["page"], 30)
+
+
 class Cached(unittest.TestCase):
     setUp, device, put = Folder.setUp, Folder.device, Folder.put
     make = staticmethod(er_mtp.FolderDevice)

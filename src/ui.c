@@ -17,7 +17,7 @@ typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -30,6 +30,7 @@ struct Ui {
     Screen screen, back;
     View view;
     int view_page, found_page, contents_page, dict_page, section, section_page, pick;
+    int author;                            /* on the section page: a book by the author shown instead, or -1 */
     Screen from;                           /* where a held book was held */
     VEC(Button) buttons;
     bool quit, dark, dragging;
@@ -668,26 +669,6 @@ static void home_foot(Ui *u) {
     btn(u, left - 16, 644, wa + 38, 70, A_ALL, 0);
     btn(u, left + wa + 22, 644, ws + 38, 70, A_SEARCH, 0);
 }
-/* The chosen books, and nothing else to tempt you. */
-static void draw_focus(Ui *u, LBook **books, int n, long now) {
-    T(u, 0, 44, 536, F_REGULAR, 19, 20, CENTER, .14f, "IN FOCUS");
-    float each = 132, top = 356 - n * each / 2;
-    for (int i = 0; i < n; i++) {
-        float y = top + i * each, size = n == 1 ? 60 : 40;
-        const char *name = lib_shown(books[i]->title);
-        while (size > 30 && tw(u, F_REGULAR, size, name, 0) > 440) size -= 2;
-        if (i) box(u, 208, y, 120, 1, INK);
-        T(u, 0, y + 22, 536, F_REGULAR, size, 56, CENTER, 0, fit(u, F_REGULAR, size, 0, name, 440));
-        char s[200];
-        snprintf(s, sizeof s, "%s, %s", books[i]->author, home_status(books[i], now));
-        T(u, 0, y + 86, 536, F_ITALIC, 22, 28, CENTER, 0, fit(u, F_ITALIC, 22, 0, s, 440));
-        btn(u, 30, y + 8, 476, each - 16, A_OPEN, book_index(u, books[i]));
-    }
-    if (n < 4) {
-        T(u, 0, 604, 536, F_ITALIC, 20, 28, CENTER, 0, "Hold any book to add it here.");
-        btn(u, 90, 592, 356, 50, A_ALL, 0);
-    }
-}
 /* The books in focus that are still on the shelf, in the order they were chosen. */
 static int focused(Ui *u, const char **titles) {
     int k = 0;
@@ -701,6 +682,15 @@ static int in_focus(const char **titles, int n, const char *title) {
         if (!strcasecmp(titles[i], title)) return i;
     return -1;
 }
+/* With books in focus the home page holds only those, the last read still first. */
+static int keep_focused(Ui *u, LBook **v, int n) {
+    bool used[4] = {false};                     /* two copies of one book take one place */
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        for (int f = 0; f < u->lib.n_focus; f++)
+            if (!used[f] && !strcasecmp(v[i]->title, u->lib.focus[f])) { used[f] = true; v[k++] = v[i]; break; }
+    return k ? k : n;
+}
 static void draw_home(Ui *u) {
     long now = time(NULL);
     int n; LBook **v = sorted(u, cmp_recent, &n);
@@ -712,16 +702,8 @@ static void draw_home(Ui *u) {
         free(v);
         return;
     }
-    LBook *held[4]; int k = 0;
-    for (int f = 0; f < u->lib.n_focus; f++)
-        for (int i = 0; i < n; i++)
-            if (!strcasecmp(v[i]->title, u->lib.focus[f])) { held[k++] = v[i]; break; }
-    if (k) {
-        draw_focus(u, held, k, now);
-        home_foot(u);
-        free(v);
-        return;
-    }
+    n = keep_focused(u, v, n);
+    bool focus = u->lib.n_focus && in_focus((const char **)u->lib.focus, u->lib.n_focus, v[0]->title) >= 0;
     LBook *b = v[0];
     char a[256];
     upper(a, sizeof a, b->author);
@@ -735,13 +717,20 @@ static void draw_home(Ui *u) {
         snprintf(q, sizeof q, "\xE2\x80\x9C%s\xE2\x80\x9D", b->quote);
         int k = wrap(u, q, 23, 400, lines, 3);
         for (int i = 0; i < k; i++) T(u, 60, 232 + i * 36, 416, F_ITALIC, 23, 36, CENTER, 0, lines[i]);
-        char s[64];
-        snprintf(s, sizeof s, "where you left off, page %d", b->page);
+        char s[200];
+        if (focus) snprintf(s, sizeof s, "%s", fit(u, F_ITALIC, 22, 0, lib_line(&u->lib, b, now), 490));
+        else snprintf(s, sizeof s, "where you left off, page %d", b->page);
         T(u, 0, 248 + k * 36 > 336 ? 248 + k * 36 : 336, 536, F_ITALIC, 22, 0, CENTER, 0, s);
     } else T(u, 60, 268, 416, F_ITALIC, 23, 36, CENTER, 0, lib_line(&u->lib, b, now));
     btn(u, 0, 60, 536, 320, A_OPEN, book_index(u, b));
-    box(u, 208, 404, 120, 1, INK);
-    for (int i = 1; i < n && i < 4; i++) {
+    if (n > 1) box(u, 208, 404, 120, 1, INK);
+    for (int i = 1; focus && i < n && i < 4; i++) {          /* each with its line, under its name */
+        float y = 426 + (i - 1) * 72;
+        T(u, 0, y, 536, F_REGULAR, 30, 38, CENTER, 0, fit(u, F_REGULAR, 30, 0, lib_shown(v[i]->title), 440));
+        T(u, 0, y + 36, 536, F_ITALIC, 20, 26, CENTER, 0, fit(u, F_ITALIC, 20, 0, lib_line(&u->lib, v[i], now), 470));
+        btn(u, 30, y - 3, 476, 70, A_OPEN, book_index(u, v[i]));
+    }
+    for (int i = 1; !focus && i < n && i < 4; i++) {
         float y = 440 + (i - 1) * 60;
         const char *st = home_status(v[i], now);
         T(u, 60, y, 416, F_REGULAR, 30, 0, LEFT, 0, fit(u, F_REGULAR, 30, 0, lib_shown(v[i]->title), 290));
@@ -768,47 +757,47 @@ static void all_frame(Ui *u) {
         btn(u, tab[i].x, 104, tab[i].w, 60, A_VIEW, i);
     }
 }
-/* One block of the shared pattern: caps heading, italic line, titles joined by dots. */
-static void block(Ui *u, float y, float h, const char *name, const char *sign, LBook **books, int n, int max_rows) {
+/* The largest size, down to least, at which s fits; what still does not is cut by fit(). */
+static float shrink(Ui *u, Face f, float size, float least, float track, const char *s, float max) {
+    while (size > least && tw(u, f, size, s, track) > max) size--;
+    return size;
+}
+/* One block of the shared pattern: caps heading, italic line, and one line of titles joined by
+   dots. There is room for no more, so the heading says how many others there are. */
+static void block(Ui *u, float y, const char *name, const char *sign, LBook **books, int n) {
     char caps[256];
+    const char *t[16];
+    float w[16], total = 0, size = 31;
+    int k = 0;
     upper(caps, sizeof caps, name);
     box(u, 48, y, 440, 1, INK);
-    /* titles wrap: as many to a line as fit */
-    int rows = 0, start[8], count[8], i = 0;
-    while (i < n && rows < max_rows) {
-        float w = 0; int k = 0;
-        while (i + k < n) {
-            float one = tw(u, F_REGULAR, 31, lib_shown(books[i + k]->title), 0) + (k ? 36 : 0);
-            if (k && w + one > 440) break;
-            w += one; k++;
+    for (; k < n && k < 16; k++) {
+        t[k] = lib_shown(books[k]->title);
+        w[k] = tw(u, F_REGULAR, size, t[k], 0);
+        if (k && total + w[k] + 36 > 440) break;
+        if (!k && w[k] > 440) {                       /* a long title has the line to itself */
+            size = shrink(u, F_REGULAR, size, 22, 0, t[k], 440);
+            t[k] = fit(u, F_REGULAR, size, 0, t[k], 440);
+            total = w[k] = tw(u, F_REGULAR, size, t[k], 0);
+            k++;
+            break;
         }
-        start[rows] = i; count[rows++] = k; i += k;
+        total += w[k] + (k ? 36 : 0);
     }
-    float off = (int)((h - (112 + 40 * (rows ? rows - 1 : 0))) / 2);
-    if (off < 0) off = 0;
-    T(u, 48, y + off + 4, 440, F_MEDIUM, 23, 30, CENTER, .12f, fit(u, F_MEDIUM, 23, .12f, caps, i < n ? 290 : 430));
-    if (max_rows == 1 && i < n) {                     /* a section with more than one line holds */
+    float room = k < n ? 270 : 430, big = shrink(u, F_MEDIUM, 23, 17, .12f, caps, room);
+    T(u, 48, y + 9, 440, F_MEDIUM, big, 30, CENTER, .12f, fit(u, F_MEDIUM, big, .12f, caps, room));
+    if (k < n) {
         char more[24];
-        snprintf(more, sizeof more, "%d more", n - i);
-        T(u, 388, y + off + 4, 100, F_ITALIC, 19, 30, RIGHT, 0, more);
+        snprintf(more, sizeof more, "%d more", n - k);
+        T(u, 388, y + 9, 100, F_ITALIC, 19, 30, RIGHT, 0, more);
     }
-    T(u, 30, y + off + 38, 476, F_ITALIC, 20, 30, CENTER, 0, fit(u, F_ITALIC, 20, 0, sign, 470));
-    for (int r = 0; r < rows; r++) {
-        float w[16], total = 0;
-        int c = count[r] > 16 ? 16 : count[r];
-        const char *t[16];
-        for (int k = 0; k < c; k++) {
-            t[k] = fit(u, F_REGULAR, 31, 0, lib_shown(books[start[r] + k]->title), 440);
-            w[k] = tw(u, F_REGULAR, 31, t[k], 0);
-            total += w[k] + (k ? 36 : 0);
-        }
-        float x = 268 - total / 2, ty = y + off + 72 + r * 40;
-        for (int k = 0; k < c; k++) {
-            if (k) { T(u, x, ty, 36, F_REGULAR, 31, 40, CENTER, 0, "\xC2\xB7"); x += 36; }
-            T(u, x, ty, w[k], F_REGULAR, 31, 40, LEFT, 0, t[k]);
-            btn(u, x - 8, ty - 4, w[k] + 16, 46, A_OPEN, book_index(u, books[start[r] + k]));
-            x += w[k];
-        }
+    T(u, 30, y + 43, 476, F_ITALIC, 20, 30, CENTER, 0, fit(u, F_ITALIC, 20, 0, sign, 470));
+    float x = 268 - total / 2, ty = y + 77;
+    for (int i = 0; i < k; i++) {
+        if (i) { T(u, x, ty, 36, F_REGULAR, 31, 40, CENTER, 0, "\xC2\xB7"); x += 36; }
+        T(u, x, ty, w[i], F_REGULAR, size, 40, LEFT, 0, t[i]);
+        btn(u, x - 8, ty - 4, w[i] + 16, 46, A_OPEN, book_index(u, books[i]));
+        x += w[i];
     }
 }
 static int clamp_page(int *page, int pages) {
@@ -822,12 +811,14 @@ static void foot(Ui *u, int page, int pages) {
     of_pages(u, page, pages, 678);
     if (pages > 1) btn(u, 150, 664, 236, 60, A_MORE, 0);
 }
-static void title_row(Ui *u, float y, LBook *b, long now) {
+static void title_row(Ui *u, float y, LBook *b, long now, bool author) {
     char caps[256], rest[300];
     upper(caps, sizeof caps, lib_shown(b->title));
     box(u, 48, y, 440, 1, INK);
-    T(u, 30, y + 5, 476, F_MEDIUM, 21, 26, CENTER, .12f, fit(u, F_MEDIUM, 21, .12f, caps, 440));
-    snprintf(rest, sizeof rest, "%s, ", fit(u, F_REGULAR, 19, 0, b->author, 300));
+    float size = shrink(u, F_MEDIUM, 21, 16, .12f, caps, 440);
+    T(u, 30, y + 5, 476, F_MEDIUM, size, 26, CENTER, .12f, fit(u, F_MEDIUM, size, .12f, caps, 440));
+    rest[0] = 0;
+    if (author) snprintf(rest, sizeof rest, "%s, ", fit(u, F_REGULAR, 19, 0, b->author, 300));
     const char *st = lib_status(b, now);
     float w1 = tw(u, F_REGULAR, 19, rest, 0), w2 = tw(u, F_ITALIC, 19, st, 0), x = 268 - (w1 + w2) / 2;
     T(u, x, y + 29, w1, F_REGULAR, 19, 22, LEFT, 0, rest);
@@ -841,6 +832,29 @@ static int section_books(const Section *sec, LBook **all, int n, LBook **held) {
             if (!strcasecmp(all[i]->title, sec->titles.d[t])) { held[k++] = all[i]; break; }
     return k;
 }
+/* Your own line about an author, or else how far you are in their k books. */
+static const char *author_line(Ui *u, LBook **books, int k, long now, char *s, size_t size) {
+    const char *own = lib_author_line(&u->lib, books[0]->author);
+    if (own) return own;
+    if (k == 1) {
+        static const char *one[] = {"not started", "just begun", "third read", "half read",
+                                    "nearly done", "finished", "read twice", "set aside"};
+        snprintf(s, size, "One book, %s.", one[lib_stage(books[0], now)]);
+        return s;
+    }
+    int fin = 0, open = 0;
+    for (int i = 0; i < k; i++) {
+        Stage st = lib_stage(books[i], now);
+        if (st == ST_FINISHED || st == ST_AGAIN) fin++;
+        else if (st != ST_NOT_STARTED) open++;
+    }
+    const char *num = number_word(k);
+    if (fin) snprintf(s, size, "%s books, %s finished.", num, number_word(fin));
+    else if (open) snprintf(s, size, "%s books, %s under way.", num, number_word(open));
+    else snprintf(s, size, "%s books, none started.", num);
+    s[0] = toupper((unsigned char)s[0]);
+    return s;
+}
 static void draw_all(Ui *u) {
     long now = time(NULL);
     int n;
@@ -849,7 +863,7 @@ static void draw_all(Ui *u) {
     if (u->view == V_RECENT) {
         int pages = clamp_page(&u->view_page, (n + 3) / 4);
         for (int i = u->view_page * 4, r = 0; i < n && r < 4; i++, r++)
-            block(u, 174 + r * 122, 122, v[i]->author, lib_line(&u->lib, v[i], now), &v[i], 1, 3);
+            block(u, 174 + r * 122, v[i]->author, lib_status(v[i], now), &v[i], 1);
         foot(u, u->view_page, pages);
     } else if (u->view == V_AUTHOR) {
         int authors = 0, first[512], cnt[512];
@@ -860,36 +874,15 @@ static void draw_all(Ui *u) {
         }
         int pages = clamp_page(&u->view_page, (authors + 3) / 4);
         for (int a = u->view_page * 4, r = 0; a < authors && r < 4; a++, r++) {
-            const char *line = lib_author_line(&u->lib, v[first[a]]->author);
             char s[96];
-            if (!line) {
-                int k = cnt[a];
-                if (k == 1) {
-                    static const char *one[] = {"not started", "just begun", "third read", "half read",
-                                                "nearly done", "finished", "read twice", "set aside"};
-                    snprintf(s, sizeof s, "One book, %s.", one[lib_stage(v[first[a]], now)]);
-                } else {
-                    int fin = 0, open = 0;
-                    for (int i = 0; i < k; i++) {
-                        Stage st = lib_stage(v[first[a] + i], now);
-                        if (st == ST_FINISHED || st == ST_AGAIN) fin++;
-                        else if (st != ST_NOT_STARTED) open++;
-                    }
-                    const char *num = number_word(k);
-                    if (fin) snprintf(s, sizeof s, "%s books, %s finished.", num, number_word(fin));
-                    else if (open) snprintf(s, sizeof s, "%s books, %s under way.", num, number_word(open));
-                    else snprintf(s, sizeof s, "%s books, none started.", num);
-                    s[0] = toupper((unsigned char)s[0]);
-                }
-                line = s;
-            }
-            block(u, 174 + r * 122, 122, v[first[a]]->author, line, &v[first[a]], cnt[a], 3);
+            btn(u, 48, 174 + r * 122, 440, 70, A_AUTHOR, book_index(u, v[first[a]]));     /* the titles keep their own taps */
+            block(u, 174 + r * 122, v[first[a]]->author, author_line(u, &v[first[a]], cnt[a], now, s, sizeof s), &v[first[a]], cnt[a]);
         }
         foot(u, u->view_page, pages);
     } else if (u->view == V_TITLE) {
         int pages = clamp_page(&u->view_page, (n + 8) / 9);
         for (int i = u->view_page * 9, r = 0; i < n && r < 9; i++, r++) {
-            title_row(u, 174 + r * 54, v[i], now);
+            title_row(u, 174 + r * 54, v[i], now, true);
         }
         box(u, 48, 662, 440, 1, INK);
         if (pages > 1) { of_pages(u, u->view_page, pages, 678); btn(u, 150, 664, 236, 60, A_MORE, 0); }
@@ -912,7 +905,7 @@ static void draw_all(Ui *u) {
                 for (int i = 0; i < n && k < n; i++)
                     if (!strcasecmp(v[i]->title, sec->titles.d[t])) { held[k++] = v[i]; break; }
             btn(u, 48, 174 + r * 122, 440, 70, A_SECTION, s);     /* the titles, added after, keep their own taps */
-            block(u, 174 + r * 122, 122, sec->name, sec->line, held, k, 1);
+            block(u, 174 + r * 122, sec->name, sec->line, held, k);
             free(held);
         }
         foot(u, u->view_page, pages);
@@ -921,22 +914,32 @@ static void draw_all(Ui *u) {
 }
 
 /* One section on its own: every book in it, by title. */
-static void draw_section(Ui *u) {
+static void draw_section(Ui *u) {                     /* or an author's books, on the same page */
+    bool by = u->author >= 0;
     header(u);
-    T(u, 366, 18, 122, F_REGULAR, 24, 44, RIGHT, 0, "Sections");
+    T(u, 366, 18, 122, F_REGULAR, 24, 44, RIGHT, 0, by ? "Authors" : "Sections");
     btn(u, 340, 0, 180, 66, A_SECTIONS, 0);
-    if (u->section >= u->lib.sections.n) return;
-    Section *sec = &u->lib.sections.d[u->section];
+    if (!by && u->section >= u->lib.sections.n) return;
     long now = time(NULL);
-    int n;
+    int n, k = 0;
     LBook **v = sorted(u, cmp_title, &n), **held = xrealloc(NULL, sizeof *held * (size_t)(n + 1));
-    int k = section_books(sec, v, n, held);
-    char caps[256];
-    upper(caps, sizeof caps, sec->name);
-    T(u, 48, 66, 440, F_MEDIUM, 30, 40, CENTER, .12f, fit(u, F_MEDIUM, 30, .12f, caps, 430));
-    T(u, 30, 112, 476, F_ITALIC, 22, 30, CENTER, 0, fit(u, F_ITALIC, 22, 0, sec->line, 470));
+    const char *name, *line;
+    char caps[256], s[96];
+    if (by) {
+        name = u->lib.books.d[u->author].author;
+        for (int i = 0; i < n; i++) if (!strcmp(v[i]->author, name)) held[k++] = v[i];
+        line = k ? author_line(u, held, k, now, s, sizeof s) : "";
+    } else {
+        Section *sec = &u->lib.sections.d[u->section];
+        k = section_books(sec, v, n, held);
+        name = sec->name; line = sec->line;
+    }
+    upper(caps, sizeof caps, name);
+    float big = shrink(u, F_MEDIUM, 30, 20, .12f, caps, 430);
+    T(u, 48, 66, 440, F_MEDIUM, big, 40, CENTER, .12f, fit(u, F_MEDIUM, big, .12f, caps, 430));
+    T(u, 30, 112, 476, F_ITALIC, 22, 30, CENTER, 0, fit(u, F_ITALIC, 22, 0, line, 470));
     int pages = clamp_page(&u->section_page, (k + 8) / 9);
-    for (int i = u->section_page * 9, r = 0; i < k && r < 9; i++, r++) title_row(u, 174 + r * 54, held[i], now);
+    for (int i = u->section_page * 9, r = 0; i < k && r < 9; i++, r++) title_row(u, 174 + r * 54, held[i], now, !by);
     if (!k) T(u, 0, 370, 536, F_ITALIC, 24, 0, CENTER, 0, "Nothing here yet.");
     if (pages > 1) foot(u, u->section_page, pages);
     else {
@@ -1170,8 +1173,9 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_HOME: clock_page(u, false); return go(u, S_HOME);
     case A_ALL: u->view = V_RECENT; u->view_page = 0; return go(u, S_ALL);
     case A_VIEW: u->view = (View)arg; u->view_page = 0; return go(u, S_ALL);
-    case A_SECTION: u->section = arg; u->section_page = 0; return go(u, S_SECTION);
-    case A_SECTIONS: return go(u, S_ALL);            /* back to the page of sections you left */
+    case A_AUTHOR: u->author = arg; u->section_page = 0; return go(u, S_SECTION);
+    case A_SECTION: u->author = -1; u->section = arg; u->section_page = 0; return go(u, S_SECTION);
+    case A_SECTIONS: return go(u, S_ALL);            /* back to the page of sections or authors you left */
     case A_UNPICK: return go(u, u->from);
     case A_FOCUS: {
         const char *titles[5];

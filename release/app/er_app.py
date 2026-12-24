@@ -92,6 +92,43 @@ def parse_authors(text):
     return [[name, words] for name, _, words in pairs]
 
 
+STATUS = ("unopened", "just begun", "a third read", "halfway", "nearly there", "finished", "read twice", "set aside")
+
+
+def parse_reading(text, stock, now):
+    """Where you are in each book, from the reader's own state.tsv, in the words of its home page
+    (lib_stage and lib_line in src/library.c): {path on the Kindle: details}."""
+    lines, out = [], {}
+    for line in stock.splitlines():
+        if line.startswith("#"):
+            lines.append([])
+        elif line and lines:
+            lines[-1].append(line)
+    for row in text.splitlines():
+        f = row.split("\t")
+        if f[0] != "book" or len(f) < 13:
+            continue
+        try:
+            page, pages, finishes, deal, opened = map(int, f[7:12])
+        except ValueError:
+            continue
+        if not opened or pages <= 0:
+            stage = 0
+        elif page >= pages:
+            stage = 6 if finishes >= 2 else 5
+        elif now - opened > 30 * 86400:
+            stage = 7
+        else:
+            done = page * 100 // pages
+            stage = 1 if done < 20 else 2 if done < 45 else 3 if done <= 75 else 4
+        words = lines[stage] if stage < len(lines) else []
+        at = (deal * 7 + stage * 3) % 25
+        out[f[1].partition("/mnt/us/")[2] or f[1]] = {
+            "opened": opened, "page": page, "status": STATUS[stage], "quote": f[12] if opened else "",
+            "line": words[at] if at < len(words) else ""}
+    return out
+
+
 def fingerprint(path):
     """What is in an EPUB, from the zip's table of contents alone: a few kilobytes are read
     however big the book is, and a mere change of date does not count."""
@@ -204,13 +241,15 @@ class Companion:
 
     def _state(self):
         cache, books = self._load("books.json"), []
+        reading = parse_reading(self._text(f"{DATA}/state.tsv"), self._text(f"{APP}/assets/stock-lines.txt"), time.time())
         for path, e in self._books():
             key = f"{path}:{e['size']}"
             if key not in cache:           # fetch each book once to learn its title
                 local = os.path.join(self.tmp, "meta.epub")
                 self.device.read(path, local)
                 cache[key] = book_meta(local, e["name"])
-            books.append({"path": path, "title": cache[key][0], "author": cache[key][1], "size": e["size"]})
+            books.append({"path": path, "title": cache[key][0], "author": cache[key][1], "size": e["size"],
+                          **reading.get(path, {})})
         self._save("books.json", cache)
         size = self._text(f"{DATA}/size.txt").strip()
         shelf = {"books": sorted(books, key=lambda b: b["title"].lower()),

@@ -22,15 +22,18 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
 ## Rules for every screen
 - EB Garamond. No text settings.
 - Nothing redraws while you type or choose. Nothing scrolls; long content has pages.
-- Wit (in the voice of Lord Henry Wotton) on the recent and section views only.
+- Wit (in the voice of Lord Henry Wotton) on the focus page and the section view only.
   Plain words everywhere else.
 
 ## Library
 - **Home:** the current book as a title page with the line where you stopped, three
   other books, then "All books" and "Search".
+  With books in focus (four at most) it is the same page holding only those, last read first,
+  each with its stock line.
 - **All books:** four views, recent first:
-  - *recent:* one line about each book, pages of four.
-  - *author:* authors in capitals, a plain line, then their titles.
+  - *recent:* each book with how far you are, in plain words, pages of four.
+  - *author:* authors in capitals, a plain line, then one line of their titles and how many more;
+    tap the name for a page of all their books.
   - *section:* your own sections, each with a witty line.
   - *title:* compact list of nine, each with author and status.
 - **Search:** titles and authors only. Type the whole word, press "search".

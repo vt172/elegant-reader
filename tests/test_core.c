@@ -245,6 +245,42 @@ static void test_section_page(const Config *cfg, Canvas *c) {
     remove(path);
 }
 
+static bool blank(const Canvas *c, int from, int to) {        /* nothing drawn between two heights */
+    for (int i = from * 2 * c->w; i < to * 2 * c->w; i++) if (c->px[i] != 255) return false;
+    return true;
+}
+/* An author's titles stay inside their block, however many and however long they are. */
+static void test_many_by_one(const Config *cfg, Canvas *c) {
+    Config many = *cfg;
+    char dir[600], from[700], to[700], state[600];
+    snprintf(dir, sizeof dir, "%s/many", data);
+    mkdir(dir, 0755);
+    many.books_dir = dir;
+    snprintf(from, sizeof from, "%s/emma.epub", books);
+    snprintf(state, sizeof state, "%s/state.tsv", data);
+    FILE *st = fopen(state, "w");                             /* ten long titles by one author, and four others */
+    for (int i = 0; i < 14; i++) {
+        snprintf(to, sizeof to, "%s/%d.epub", dir, i);
+        FILE *in = fopen(from, "rb"), *out = fopen(to, "wb");
+        for (int ch; (ch = fgetc(in)) != EOF;) fputc(ch, out);
+        fclose(in); fclose(out);
+        fprintf(st, "book\t%s\tThe %s Title Number %d of a Long Shelf\t%s %d\t0\t0\t0\t0\t0\t0\t%d\t0\t\n", to,
+                i % 2 ? "Considerably Longer and Quite Exhausting" : "Short", i, i < 10 ? "Isaac Asimov" : "Someone Else", i < 10 ? 0 : i, i);
+    }
+    fclose(st);
+    Ui *u = ui_new(&many);
+    ui_draw(u, c);
+    tap(u, c, 180, 670); tap(u, c, 210, 130);                 /* all books, by author */
+    for (int rule = 296; rule <= 662; rule += 122) OK(blank(c, rule - 5, rule - 1) && blank(c, rule + 2, rule + 8));
+    OK(blank(c, 712, 724));                                   /* nor below the page number */
+    tap(u, c, 268, 190); tap(u, c, 268, 690);                 /* the author's own page, and its second */
+    tap(u, c, 440, 40); tap(u, c, 268, 190); tap(u, c, 268, 200);   /* back, in again, and open a book */
+    ui_free(u);
+    for (int i = 0; i < 14; i++) { snprintf(to, sizeof to, "%s/%d.epub", dir, i); remove(to); }
+    rmdir(dir);
+    remove(state);
+}
+
 /* With books in focus the home page holds only those, and a tap opens one. */
 static void test_focus(const Config *cfg, Canvas *c) {
     char path[600];
@@ -258,11 +294,13 @@ static void test_focus(const Config *cfg, Canvas *c) {
     free(l);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
-    ui_event(u, (Event){E_HOLD, 536, 500, 536, 500}); ui_draw(u, c);     /* hold the first: take it out */
+    tap(u, c, 268, 450);                                      /* open the second, Persuasion */
+    tap(u, c, 268, 30); tap(u, c, 60, 30);                    /* menu, library: it now comes first */
+    ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);     /* hold the first: take it out */
     tap(u, c, 268, 420);
     char line[256];
     f = fopen(path, "r");
-    OK(f && fgets(line, sizeof line, f) && !strcmp(line, "Persuasion\n"));
+    OK(f && fgets(line, sizeof line, f) && !strcmp(line, "Emma\n"));
     OK(!fgets(line, sizeof line, f));
     fclose(f);
     tap(u, c, 268, 360);                                      /* the one left opens with a tap */
@@ -283,6 +321,7 @@ static void test_ui(const char *assets) {
     test_focus(&cfg, &c);
     remove(path);
     test_section_page(&cfg, &c);
+    test_many_by_one(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);
     ui_draw(u, &c);

@@ -63,6 +63,21 @@ footer>div{position:relative}
 #renew{position:absolute;right:0;top:14px;font-size:17px;color:var(--soft)}
 #send:disabled{color:var(--soft);border-color:transparent;cursor:default}
 #send{font-style:normal;color:var(--ink);border-bottom:2px solid var(--ink);margin-left:14px}
+/* focus: the Kindle's title page */
+.opening{padding:14px 0 28px}
+.opening .by{font-size:20px;letter-spacing:.14em;text-transform:uppercase}
+.opening h2{font-weight:400;font-size:min(84px,16vw);line-height:1.15;margin:8px auto 10px;max-width:900px;text-wrap:balance;overflow-wrap:anywhere}
+.opening h2.long{font-size:min(56px,10vw)}
+.opening .leaf{font-size:28px}
+.opening p{font-style:italic;font-size:26px;line-height:1.5;margin:14px auto 12px;max-width:500px;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.says .quiet{position:absolute;margin:3px 0 0 14px}         /* beside the line, which stays centred */
+.alone .quiet{position:static;margin:0}
+@media (max-width:760px){.says .quiet{position:static;display:block;margin:0 auto}}
+.others{width:560px;max-width:100%;margin:0 auto}
+.others::before{content:"";display:block;width:140px;border-top:1px solid var(--ink);margin:0 auto 22px}
+.others>div{padding:9px 0}
+.others .name{display:block;font-size:32px;line-height:1.2;overflow-wrap:anywhere}
+.others .says{font-size:20px}
 .over{outline:1px solid var(--ink);outline-offset:-10px}
 input[type=file]{display:none}
 </style>
@@ -373,17 +388,27 @@ function focused() {                       // the chosen ones that are still goi
   return [...new Set(kindle.focus || [])].map(t => have.get(t)).filter(Boolean).slice(0, MOST);
 }
 function setFocus(books) { kindle.focus = books.map(b => b.title); focusEdited = true; changed(); }
+/* As the Kindle's own first page has them: the last read first, then by title. */
+const lastRead = (a, b) => (b.opened || 0) - (a.opened || 0)
+  || shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'});
 function focusPage() {
-  const held = focused();
+  const held = focused(), [first, ...rest] = [...held].sort(lastRead);
+  const out = b => button('remove', () => setFocus(held.filter(h => h !== b)), 'quiet');
   const go = () => { tab = 'books'; chosen.clear(); message = ''; render(); scrollTo(0, 0); };
   return [kindle.reader && kindle.app && kindle.installed !== kindle.app
       ? el('div', {className: 'notice', textContent: 'Your Kindle needs the newer reader to show these: press update.'}) : null,
-    held.length ? el('div', {}, ...held.map(b => el('div', {className: 'row book still'},
-      el('div', {className: 'caps', textContent: shown(b.title)}), el('div', {className: 'under', textContent: b.author}),
-      el('div', {className: 'where'}, button('remove', () => setFocus(held.filter(h => h !== b)), 'quiet')))))
-      : el('div', {className: 'empty', textContent: 'Nothing in focus. Put as many as four books on your Kindle’s first page; the others stay under All books.'}),
-    held.length < MOST ? button(held.length ? 'add another' : 'choose books', go, 'text')
-      : el('div', {className: 'notice', textContent: 'Four books, the most there is room for.'})];
+    ...(first ? [
+      el('div', {className: 'opening'},
+        el('div', {className: 'by', textContent: first.author}),
+        el('h2', {className: shown(first.title).length > 24 ? 'long' : '', textContent: shown(first.title)}),
+        el('div', {className: 'leaf', textContent: '❦', ariaHidden: 'true'}),
+        first.quote || first.line ? el('p', {textContent: first.quote ? '“' + first.quote + '”' : first.line}) : '',
+        el('div', {className: 'says' + (first.quote || !first.line ? '' : ' alone')}, first.quote ? first.line || first.status : first.line ? '' : 'unopened', out(first))),
+      rest.length ? el('div', {className: 'others'}, ...rest.map(b => el('div', {},
+        el('span', {className: 'name', textContent: shown(b.title)}),
+        el('span', {className: 'says'}, b.line || b.status || 'unopened', out(b))))) : null]
+      : [el('div', {className: 'empty', textContent: 'Nothing in focus. Put as many as four books on your Kindle’s first page; the others stay under All books.'})]),
+    held.length < MOST ? button(held.length ? 'add another' : 'choose books', go, 'text') : null];
 }
 function focusActions(picks) {             // for the foot of the page, when books are chosen
   const held = focused(), more = picks.filter(b => !removed.has(b.path) && !held.some(h => h.title === b.title));
