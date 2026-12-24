@@ -57,5 +57,6 @@ The name is part of `VERSION`.
 | 0.42 | Proust | Each section shows its line under its name |
 | 0.43 | Quasimodo | Focus looks like the library's first page, with its witty lines; the recent tab speaks plainly; an author with many books has a page |
 | 0.44 | Rushdie | A corrected title is no longer offered for correction again; the app follows your reading live, and its books come in pages |
+| 0.45 | Shelley | One notice on the books page; software is left to the update button |
 
-Next: S.
+Next: T.

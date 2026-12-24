@@ -60,6 +60,7 @@ input.line{font-style:italic;font-size:19px;color:var(--soft)}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--paper);padding:0 24px 26px}
 footer>div{border-top:1px solid var(--ink);padding-top:14px;font-style:italic;color:var(--soft)}
 footer>div{position:relative}
+#renew.due{color:var(--ink)}
 #renew{position:absolute;right:0;top:14px;font-size:17px;color:var(--soft)}
 #send:disabled{color:var(--soft);border-color:transparent;cursor:default}
 #send{font-style:normal;color:var(--ink);border-bottom:2px solid var(--ink);margin-left:14px}
@@ -185,7 +186,11 @@ function footer() {
   $('send').hidden = !dirty || busy || !kindle || !!bar;
   $('send').textContent = away ? 'plug in your Kindle to send' : 'send to Kindle';
   $('send').disabled = away;
-  $('renew').hidden = busy || !kindle || away || !!bar || dirty;           // never in the way of unsent changes
+  $('renew').hidden = busy || !kindle || away || !!bar || dirty;
+  // it says so, and darkens, when there is something newer to fetch
+  const due = !!kindle && !!latest && (latest.version !== kindle.installed || !!latest.app_behind);
+  $('renew').textContent = due ? 'a new edition · update' : 'update';
+  $('renew').classList.toggle('due', due);
 }
 
 /* ---- books ---- */
@@ -245,6 +250,16 @@ document.addEventListener('keydown', e => {
   if (e.key === 'a' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); chosen = new Set(listed.map(idOf)); render(); }
 });
 
+let looking = false;
+function findings() {                          // [sentence, what "have a look" does]
+  const out = [], shut = lockedBooks().length, open_ = fn => () => { looking = false; fn(); render(); };
+  if (shut) out.push([count(shut, 'book') + (shut === 1 ? ' is' : ' are') + ' copy-protected, so the reader cannot open '
+    + (shut === 1 ? 'it.' : 'them.'), open_(() => { viewingLocked = true; })]);
+  if (doubles.length) out.push([count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once.',
+    open_(() => { reviewing = true; })]);
+  if (proposals.length) out.push([count(proposals.length, 'title') + ' could be better.', open_(() => { viewingTitles = true; })]);
+  return out;
+}
 function booksPage() {
   const books = allBooks();
   const add = el('div', {className: 'adding'}, button('+ add books', () => $('add').click(), 'boxed'),
@@ -253,19 +268,18 @@ function booksPage() {
   if (viewingLocked && lockedBooks().length) return lockedPage();
   if (viewingTitles && proposals.length) return reviewPage();
   if (reviewing && doubles.length) return doublesPage();
-  const notice = doubles.length ? el('div', {className: 'notice'},
-    count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once. ',
-    link('have a look', () => { reviewing = true; render(); })) : null;
   listed = [...staged, ...[...kindle.books].sort((a, b) => shown(a.title).localeCompare(shown(b.title), undefined, {sensitivity: 'base'}))];
-  const shut = lockedBooks().length;
-  const barred = shut ? el('div', {className: 'notice'}, count(shut, 'book') + (shut === 1 ? ' is' : ' are')
-    + ' copy-protected, so the reader cannot open ' + (shut === 1 ? 'it. ' : 'them. '),
-    link('have a look', () => { viewingLocked = true; render(); })) : null;
-  const better = proposals.length ? el('div', {className: 'notice'}, count(proposals.length, 'title') + ' could be better. ',
-    link('have a look', () => { viewingTitles = true; render(); })) : null;
+  const found = findings();
+  if (found.length < 2) looking = false;
+  if (looking) return [...found.map(([text, act]) => el('div', {className: 'notice'}, text + ' ', link('have a look', act))),
+    el('div', {}, button('not now', () => { looking = false; render(); }, 'quiet'))];
+  // however many there are, one quiet sentence
+  const notice = !found.length ? null : el('div', {className: 'notice'},
+    found.length === 1 ? found[0][0] + ' ' : words(found.length) + ' things to look over. ',
+    link('have a look', found.length === 1 ? found[0][1] : () => { looking = true; render(); }));
   const pages = Math.ceil(listed.length / fits);
   leaf = Math.max(0, Math.min(leaf, pages - 1));
-  return [add, barred, notice, better, el('div', {id: 'list'}, ...listed.slice(leaf * fits, (leaf + 1) * fits).map(bookRow)),
+  return [add, notice, el('div', {id: 'list'}, ...listed.slice(leaf * fits, (leaf + 1) * fits).map(bookRow)),
     pages > 1 ? el('div', {className: 'pager'}, turner('previous', -1, leaf > 0),
       el('span', {textContent: words(leaf + 1).toLowerCase() + ' of ' + words(pages).toLowerCase()}), turner('next', 1, leaf < pages - 1)) : null];
 }
@@ -469,17 +483,9 @@ function kindlePage() {
     : checking && checking.failed ? sentence('Their titles ', link('could not all be checked', check), '.')
     : checking ? sentence('Their titles are being checked, ' + checking.done + ' of ' + checking.of + '.')
     : sentence('Their titles are as they should be.'));
-  // one sentence for the software, whatever its state
-  const behind = latest && latest.version !== kindle.installed;
-  lines.push(!kindle.reader ? sentence('The reader is ', link('not on this Kindle yet', () => $('zip').click()), '.')
-    : behind ? sentence('A ', link('new edition', () => install(() => api('/api/update', {}))), ' of your reader awaits.')
-    : latest && latest.app_behind ? sentence('A ', link('new edition', updateApp), ' of this app awaits.')
-    : latest ? sentence('Your reader is ', link('up to date', checkUpdates), '.')
-    : sentence('Is your reader current? ', link('Ask', checkUpdates), '.'));
   const extra = el('div', {className: 'more'}, button(more ? 'less' : 'more', () => { more = !more; render(); }, 'text'));
   if (more) {
-    extra.append(el('p', {}, button('look for updates', checkUpdates)),
-      el('p', {}, button('install from a zip', () => $('zip').click())),
+    extra.append(el('p', {}, button('install from a zip', () => $('zip').click())),
       kindle.backup ? el('p', {}, button('go back to the previous reader', () => install(() => api('/api/rollback', {})))) : '',
       el('p', {}, button('quit', quit)),
       el('p', {textContent: 'Version ' + named(kindle.app || kindle.installed || 'unknown')}));
@@ -577,13 +583,6 @@ function applyTitles() {
     message = 'Changed ' + out.changed + '. ' + (out.failed.length ? 'Left as they were: ' + out.failed.join('; ') : 'You can unplug the Kindle.');
   });
 }
-function checkUpdates() {
-  working('Asking GitHub…', async () => {
-    try { latest = await api('/api/latest'); signin = false; }
-    catch (e) { signin = e.message.includes('Sign in'); throw e; }
-    message = latest.version !== (kindle && kindle.installed) || latest.app_behind ? 'Version ' + latest.version + ' is ready.' : 'You have the latest version.';
-  });
-}
 function saveToken(token) {
   working('Saving…', async () => { await api('/api/token', {token}); signin = false; message = 'Saved.'; });
 }
@@ -599,8 +598,9 @@ function install(job) {
    because renewing the app restarts it. */
 function renew() {
   working('Asking GitHub…', async () => {
-    latest = await api('/api/latest');
-    const reader = !!kindle.reader && latest.version !== kindle.installed;
+    try { latest = await api('/api/latest'); signin = false; }
+    catch (e) { signin = e.message.includes('Sign in'); throw e; }
+    const reader = !kindle.reader || latest.version !== kindle.installed;
     if (!reader && !latest.app_behind) { message = 'Everything is up to date.'; return; }
     if (reader) {
       say('Installing. Leave the cable in…');
@@ -622,14 +622,6 @@ async function restarted() {
     try { await api('/api/progress'); return location.reload(); } catch (e) { await new Promise(ok => setTimeout(ok, 500)); }
   }
   message = 'It did not come back. Open Elegant Reader again.';
-}
-function updateApp() {
-  if (dirty && !confirm('Updating restarts the app. Lose the changes not yet sent?')) return;
-  working('Renewing the app…', async () => {
-    await api('/api/update-app', {});
-    dirty = false;
-    await restarted();
-  });
 }
 async function quit() {
   if (dirty && !confirm('Quit without sending your changes to the Kindle?')) return;
