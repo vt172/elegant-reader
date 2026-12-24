@@ -1146,18 +1146,14 @@ static void draw_sleep(Ui *u) {
 }
 
 /* ---------------- events ---------------- */
-/* The library's own menu: the same place, the same three words as over a page. */
+/* Over the library the menu holds only what the page does not already offer. */
 static void draw_bar(Ui *u) {
     u->buttons.n = 0;                                  /* only the bar answers while it is up */
     box(u, 0, 0, 536, 62, 255);
-    box(u, 60, 60, 416, 1, INK);
-    T(u, 60, 18, 416, F_REGULAR, 19, 0, LEFT, .14f, "LIBRARY");
-    T(u, 60, 18, 416, F_REGULAR, 19, 0, CENTER, .14f, "SEARCH");
     T(u, 60, 18, 416, F_REGULAR, 19, 0, RIGHT, .14f, "DEVICE");
     btn(u, 0, 62, 536, 662, A_BAR_HIDE, 0);
-    btn(u, 40, 0, 140, 62, A_HOME, 0);
-    btn(u, 190, 0, 156, 62, A_SEARCH, 0);
-    btn(u, 356, 0, 140, 62, A_DEVICE, 0);
+    btn(u, 0, 0, 356, 62, A_BAR_HIDE, 0);
+    btn(u, 356, 0, 180, 62, A_DEVICE, 0);
 }
 static bool library_page(Screen s) {
     return s == S_HOME || s == S_ALL || s == S_SECTION || s == S_SEARCH || s == S_FOUND || s == S_PICK;

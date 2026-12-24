@@ -59,5 +59,6 @@ The name is part of `VERSION`.
 | 0.44 | Rushdie | A corrected title is no longer offered for correction again; the app follows your reading live, and its books come in pages |
 | 0.45 | Shelley | One notice on the books page; software is left to the update button |
 | 0.46 | Tolstoy | The device page is a tap away from every library page |
+| 0.47 | Updike | The library's top menu is the word Device, alone |
 
-Next: U.
+Next: V.
