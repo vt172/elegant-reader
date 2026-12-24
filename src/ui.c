@@ -16,7 +16,7 @@ typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_D
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
-    A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
+    A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
@@ -482,31 +482,32 @@ static void toggle_row(Ui *u, float y, const char *name, int on, Action a) {
         btn(u, x[i], y - 8, 54, 58, a, i == 0);
     }
 }
+#define TRACK_X 130          /* the brightness line */
+#define TRACK_W 276
+#define TRACK_Y 275
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
-    if (u->under == S_READ) edges(u, fraction(u));      /* no book's edges over the library */
-    T(u, 0, 54, 536, F_REGULAR, 19, 0, CENTER, .14f, "DEVICE");
-    btn(u, 0, 30, 536, 70, A_BACK, 0);
-    toggle_row(u, 124, "Airplane mode", d->airplane(), A_AIRPLANE);
-    toggle_row(u, 196, "Wi-Fi", d->wifi(), A_WIFI);
-    toggle_row(u, 268, "Dark mode", u->dark, A_DARK);
-    T(u, 60, 340, 416, F_REGULAR, 24, 44, LEFT, 0, "Brightness");
-    float x = 60 + 416 * d->light() / 24.0f;
-    box(u, 60, 421, 416, 2, INK);
-    box(u, 60, 419, x - 60, 6, INK);
-    gfx_circle(u->c, (int)(x * u->s), (int)(422 * u->s), (int)(16 * u->s), INK);
-    T(u, 60, 448, 120, F_ITALIC, 22, 0, LEFT, 0, "dim");
-    T(u, 356, 448, 120, F_ITALIC, 22, 0, RIGHT, 0, "bright");
+    if (u->under == S_READ) edges(u, fraction(u));
+    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
+    btn(u, 30, 0, 140, 66, A_BACK, 0);
+    T(u, 0, 96, 536, F_REGULAR, 40, 50, CENTER, 0, "Device");
+    T(u, 0, 200, 536, F_REGULAR, 24, 44, CENTER, 0, "Brightness");
+    float x = TRACK_X + TRACK_W * d->light() / 24.0f;
+    box(u, TRACK_X, TRACK_Y, TRACK_W, 1, INK);
+    box(u, TRACK_X, TRACK_Y - 1, x - TRACK_X, 3, INK);
+    gfx_circle(u->c, (int)(x * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
+    T(u, 60, 260, 60, F_ITALIC, 22, 30, LEFT, 0, "dim");
+    T(u, 416, 260, 60, F_ITALIC, 22, 30, RIGHT, 0, "bright");
+    box(u, 208, 336, 120, 1, INK);
+    toggle_row(u, 378, "Dark mode", u->dark, A_DARK);
+    toggle_row(u, 450, "Airplane mode", d->airplane(), A_AIRPLANE);
     int battery = d->battery();
     if (battery >= 0) {
-        char pct[24];
-        snprintf(pct, sizeof pct, d->charging() ? "charging, %d%%" : "%d%%", battery > 100 ? 100 : battery);
-        float w = T(u, 60, 520, 300, F_REGULAR, 24, 32, LEFT, 0, "Battery");
-        float pw = tw(u, F_REGULAR, 24, pct, 0);
-        dotted(u, 60 + w + 10, 476 - pw - 10, 543);
-        T(u, 176, 520, 300, F_REGULAR, 24, 32, RIGHT, 0, pct);
+        char pct[40];
+        snprintf(pct, sizeof pct, d->charging() ? "charging, %d%%" : "battery %d%%", battery > 100 ? 100 : battery);
+        T(u, 0, 636, 536, F_ITALIC, 20, 26, CENTER, 0, pct);
     }
-    char *name = strchr(u->version, ' ');                 /* each release is named for an author */
+    char *name = strchr(u->version, ' ');
     if (name) {
         char s[80];
         snprintf(s, sizeof s, "version %.*s, \xE2\x80\x9C%s\xE2\x80\x9D", (int)(name - u->version), u->version, name + 1);
@@ -696,8 +697,6 @@ static int keep_focused(Ui *u, LBook **v, int n) {
 static void draw_home(Ui *u) {
     long now = time(NULL);
     int n; LBook **v = sorted(u, cmp_recent, &n);
-    T(u, 436, 14, 70, F_ITALIC, 18, 30, RIGHT, 0, "close");
-    btn(u, 436, 0, 100, 56, A_CLOSE, 0);
     if (!n) {
         T(u, 0, 300, 536, F_ITALIC, 30, 0, CENTER, 0, "An empty shelf.");
         T(u, 0, 348, 536, F_REGULAR, 22, 0, CENTER, 0, "Copy EPUB books to the Kindle from your computer.");
@@ -1154,6 +1153,10 @@ static void draw_bar(Ui *u) {
     btn(u, 0, 62, 536, 662, A_BAR_HIDE, 0);
     btn(u, 0, 0, 356, 62, A_BAR_HIDE, 0);
     btn(u, 356, 0, 180, 62, A_DEVICE, 0);
+    if (u->screen == S_HOME) {                         /* the way out, where the way back is over a book */
+        T(u, 60, 18, 416, F_REGULAR, 19, 0, LEFT, .14f, "CLOSE");
+        btn(u, 0, 0, 180, 62, A_CLOSE, 0);
+    }
 }
 static bool library_page(Screen s) {
     return s == S_HOME || s == S_ALL || s == S_SECTION || s == S_SEARCH || s == S_FOUND || s == S_PICK;
@@ -1239,7 +1242,6 @@ static Refresh act(Ui *u, Action a, int arg) {
         else if (u->screen == S_SECTION) u->section_page++;
         else u->view_page++;
         return R_PAGE;
-    case A_WIFI: d->set_wifi(arg); return R_PAGE;
     case A_AIRPLANE: d->set_airplane(arg); return R_PAGE;
     case A_DARK: if (u->dark == (arg != 0)) return R_NONE; u->dark = arg; return R_FULL;
     default: return R_NONE;
@@ -1259,7 +1261,7 @@ static Refresh tap(Ui *u, int x, int y) {
     return R_NONE;
 }
 static Refresh set_light_at(Ui *u, float mx) {
-    int v = (int)((mx - 60) / 416 * 24 + .5f);
+    int v = (int)((mx - TRACK_X) / TRACK_W * 24 + .5f);
     v = v < 0 ? 0 : v > 24 ? 24 : v;
     u->cfg.dev.set_light(v);
     return R_NONE;                     /* the light changes; the knob waits for the finger to lift */
@@ -1267,7 +1269,7 @@ static Refresh set_light_at(Ui *u, float mx) {
 Refresh ui_event(Ui *u, Event e) {
     if (!u->s) return R_NONE;
     float dx = (e.x - e.x0) / u->s, dy = (e.y - e.y0) / u->s, x0 = e.x0 / u->s, y0 = e.y0 / u->s;
-    bool slider = u->screen == S_DEVICE && y0 > 390 && y0 < 460;
+    bool slider = u->screen == S_DEVICE && y0 > TRACK_Y - 35 && y0 < TRACK_Y + 35;
     bool edge = u->screen == S_READ && x0 < 45;       /* slide the left edge for brightness */
     switch (e.type) {
     case E_SLEEP:

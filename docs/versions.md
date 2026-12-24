@@ -60,5 +60,6 @@ The name is part of `VERSION`.
 | 0.45 | Shelley | One notice on the books page; software is left to the update button |
 | 0.46 | Tolstoy | The device page is a tap away from every library page |
 | 0.47 | Updike | The library's top menu is the word Device, alone |
+| 0.48 | Voltaire | A new device screen; Close moves into the first page's top menu |
 
-Next: V.
+Next: W.

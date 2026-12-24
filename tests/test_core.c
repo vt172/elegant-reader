@@ -313,9 +313,9 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, device: no book is open */
-    tap(u, c, 395, 140); OK(air == 1);                        /* "on" */
-    tap(u, c, 440, 140); OK(air == 0);                        /* "off" */
-    tap(u, c, 268, 60);                                       /* back to the library */
+    tap(u, c, 395, 470); OK(air == 1);                        /* "on" */
+    tap(u, c, 440, 470); OK(air == 0);                        /* "off" */
+    tap(u, c, 60, 30);                                        /* Back, to the library */
     tap(u, c, 268, 30); tap(u, c, 268, 400);                  /* bar, and away again */
     tap(u, c, 268, 668 - 8);
     ui_free(u);
@@ -355,12 +355,12 @@ static void test_ui(const char *assets) {
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
     tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
-    tap(u, &c, 440, 140); OK(air == 0);
-    tap(u, &c, 395, 140); OK(air == 1);
-    ui_event(u, (Event){E_SWIPE, 952, 842, 536, 842}); OK(light == 24);
+    tap(u, &c, 440, 470); OK(air == 0);
+    tap(u, &c, 395, 470); OK(air == 1);
+    ui_event(u, (Event){E_SWIPE, 952, 550, 536, 550}); OK(light == 24);
     ui_event(u, (Event){E_SLEEP, 0, 0, 0, 0}); ui_draw(u, &c);
     ui_event(u, (Event){E_WAKE, 0, 0, 0, 0}); ui_draw(u, &c);
-    tap(u, &c, 268, 60);
+    tap(u, &c, 60, 30);                                       /* Back */
     ui_free(u);
     free(c.px);
 }
