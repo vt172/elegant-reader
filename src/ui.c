@@ -12,12 +12,12 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -36,6 +36,7 @@ struct Ui {
     bool quit, dark, dragging;
     bool bar;                              /* the top bar, over a library page */
     bool choosing;                         /* search finds a book for focus, not to open */
+    bool finished;                         /* which goodbye: read to the end, or let go */
     Screen under;                          /* where the device page was opened from */
     char query[64];
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
@@ -1023,15 +1024,32 @@ static void draw_pick(Ui *u) {
     T(u, 0, 180, 536, F_REGULAR, size, 70, CENTER, 0, fit(u, F_REGULAR, size, 0, name, 440));
     T(u, 0, 260, 536, F_ITALIC, 24, 30, CENTER, 0, fit(u, F_ITALIC, 24, 0, b->author, 440));
     box(u, 208, 330, 120, 1, INK);
+    float y = 400;
+    Stage st = lib_stage(b, time(NULL));
+    if (st != ST_FINISHED && st != ST_AGAIN) {
+        T(u, 0, y, 536, F_REGULAR, 30, 40, CENTER, 0, "I have finished it");
+        btn(u, 60, y - 12, 416, 66, A_FINISH, 0);
+        y += 86;
+    }
     if (held || n < 4) {
-        T(u, 0, 400, 536, F_REGULAR, 30, 40, CENTER, 0, held ? "Take out of focus" : "Add to focus");
-        btn(u, 60, 388, 416, 66, A_FOCUS, 0);
+        T(u, 0, y, 536, F_REGULAR, 30, 40, CENTER, 0, held ? "Take out of focus" : "Add to focus");
+        btn(u, 60, y - 12, 416, 66, A_FOCUS, 0);
     } else {
-        T(u, 0, 390, 536, F_ITALIC, 24, 34, CENTER, 0, "Four books are in focus already.");
-        T(u, 0, 426, 536, F_ITALIC, 24, 34, CENTER, 0, "Take one out first.");
+        T(u, 0, y, 536, F_ITALIC, 24, 34, CENTER, 0, "Four books are in focus already.");
+        T(u, 0, y + 36, 536, F_ITALIC, 24, 34, CENTER, 0, "Take one out first.");
     }
     T(u, 0, 660, 536, F_REGULAR, 19, 0, CENTER, .14f, "BACK");
     btn(u, 168, 640, 200, 70, A_UNPICK, 0);
+}
+
+/* A word as a book leaves, in the manner of the empty page. Any tap carries on. */
+static void draw_farewell(Ui *u) {
+    T(u, 60, 244, 440, F_ITALIC, 68, 76, LEFT, 0, u->finished ? "Finished." : "Let go.");
+    T(u, 60, 376, 440, F_REGULAR, 25, 36, LEFT, 0, u->finished ? "It has had the last word." : "You owe no book");
+    T(u, 60, 412, 440, F_ITALIC, 25, 36, LEFT, 0, u->finished ? "The next one is yours." : "its ending.");
+    float w = T(u, 60, 512, 416, F_REGULAR, 32, 42, LEFT, 0, "Carry on");
+    box(u, 60, 558, w, 2, INK);
+    btn(u, 0, 0, 536, 724, A_UNPICK, 0);
 }
 
 static const char *KEYS[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
@@ -1233,6 +1251,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_SECTION: draw_section(u); break;
     case S_PICK: draw_pick(u); break;
     case S_CHOOSE: draw_choose(u); break;
+    case S_FAREWELL: draw_farewell(u); break;
     case S_SEARCH: draw_search(u); break;
     case S_FOUND: draw_found(u); break;
     case S_PASSAGES: draw_passages(u); break;
@@ -1283,7 +1302,23 @@ static Refresh act(Ui *u, Action a, int arg) {
         if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); n--; }
         else if (n < 4) titles[n++] = u->lib.books.d[u->pick].title;
         lib_set_focus(&u->lib, titles, n);
-        return go(u, u->from);
+        if (at < 0) return go(u, u->from);
+        LBook *b = &u->lib.books.d[u->pick];
+        Stage st = lib_stage(b, time(NULL));
+        if (st == ST_FINISHED || st == ST_AGAIN) return go(u, u->from);   /* nothing was given up */
+        u->finished = false;
+        return go(u, S_FAREWELL);
+    }
+    case A_FINISH: {
+        LBook *b = &u->lib.books.d[u->pick];
+        const char *titles[5];
+        int n = focused(u, titles), at = in_focus(titles, n, b->title);
+        if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); lib_set_focus(&u->lib, titles, n - 1); }
+        if (b->pages <= 0) b->pages = 1;                /* never opened: finished elsewhere */
+        b->page = b->pages; b->finishes++; b->opened = time(NULL);
+        lib_save(&u->lib);
+        u->finished = true;
+        return go(u, S_FAREWELL);
     }
     case A_SEARCH: u->query[0] = 0; u->found_page = 0; u->in_book = false; return go(u, S_SEARCH);
     case A_SEARCH_BOOK: u->query[0] = 0; u->in_book = true; return go(u, S_SEARCH);

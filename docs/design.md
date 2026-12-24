@@ -56,6 +56,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
 - **Nothing in focus:** one sentence and "Choose a book". The chooser takes a book on a tap, with
   "Find a title" for large libraries; while a place is free the focus page offers "add another".
   With no books at all, the page says how they arrive.
+- **Holding a book:** "I have finished it" or take it out of focus, each with a short goodbye.
 - **Device:** Back at the top left; brightness first; dark mode and airplane mode as "on / off";
   battery and version quietly at the foot.
   The light changes while you drag; the knob redraws when you lift your finger.

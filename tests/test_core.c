@@ -297,7 +297,7 @@ static void test_focus(const Config *cfg, Canvas *c) {
     tap(u, c, 268, 450);                                      /* open the second, Persuasion */
     tap(u, c, 268, 30); tap(u, c, 60, 30);                    /* menu, library: it now comes first */
     ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);     /* hold the first: take it out */
-    tap(u, c, 268, 420);
+    tap(u, c, 268, 506); tap(u, c, 268, 100);              /* out of focus, and past the goodbye */
     char line[256];
     f = fopen(path, "r");
     OK(f && fgets(line, sizeof line, f) && !strcmp(line, "Emma\n"));
@@ -331,6 +331,16 @@ static void test_choose(const Config *cfg, Canvas *c) {
     tap(u, c, 440, 700); tap(u, c, 200, 220); OK(focus_count(cfg) == 1);
     tap(u, c, 90, 675);                                       /* Done */
     tap(u, c, 268, 436); tap(u, c, 200, 274); OK(focus_count(cfg) == 2);   /* add another */
+    tap(u, c, 90, 675);
+    ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);       /* hold one: it is finished */
+    tap(u, c, 268, 420); OK(focus_count(cfg) == 1);
+    Library *l = xcalloc(sizeof *l);
+    lib_open(l, data, cfg->asset_dir);
+    int done = 0;
+    for (int i = 0; i < l->books.n; i++) done += lib_stage(&l->books.d[i], time(NULL)) == ST_FINISHED;
+    OK(done == 1);
+    free(l);
+    tap(u, c, 268, 100);                                      /* carry on */
     ui_free(u);
     remove(path);
 }
