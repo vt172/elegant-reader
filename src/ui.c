@@ -17,7 +17,7 @@ typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_WIFI, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -34,6 +34,8 @@ struct Ui {
     Screen from;                           /* where a held book was held */
     VEC(Button) buttons;
     bool quit, dark, dragging;
+    bool bar;                              /* the top bar, over a library page */
+    Screen under;                          /* where the device page was opened from */
     char query[64];
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
@@ -482,7 +484,7 @@ static void toggle_row(Ui *u, float y, const char *name, int on, Action a) {
 }
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
-    edges(u, fraction(u));
+    if (u->under == S_READ) edges(u, fraction(u));      /* no book's edges over the library */
     T(u, 0, 54, 536, F_REGULAR, 19, 0, CENTER, .14f, "DEVICE");
     btn(u, 0, 30, 536, 70, A_BACK, 0);
     toggle_row(u, 124, "Airplane mode", d->airplane(), A_AIRPLANE);
@@ -1144,6 +1146,22 @@ static void draw_sleep(Ui *u) {
 }
 
 /* ---------------- events ---------------- */
+/* The library's own menu: the same place, the same three words as over a page. */
+static void draw_bar(Ui *u) {
+    u->buttons.n = 0;                                  /* only the bar answers while it is up */
+    box(u, 0, 0, 536, 62, 255);
+    box(u, 60, 60, 416, 1, INK);
+    T(u, 60, 18, 416, F_REGULAR, 19, 0, LEFT, .14f, "LIBRARY");
+    T(u, 60, 18, 416, F_REGULAR, 19, 0, CENTER, .14f, "SEARCH");
+    T(u, 60, 18, 416, F_REGULAR, 19, 0, RIGHT, .14f, "DEVICE");
+    btn(u, 0, 62, 536, 662, A_BAR_HIDE, 0);
+    btn(u, 40, 0, 140, 62, A_HOME, 0);
+    btn(u, 190, 0, 156, 62, A_SEARCH, 0);
+    btn(u, 356, 0, 140, 62, A_DEVICE, 0);
+}
+static bool library_page(Screen s) {
+    return s == S_HOME || s == S_ALL || s == S_SECTION || s == S_SEARCH || s == S_FOUND || s == S_PICK;
+}
 void ui_draw(Ui *u, Canvas *c) {
     u->c = c;
     u->s = c->w / 536.0f;
@@ -1164,11 +1182,13 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_DICT: draw_dict(u); break;
     case S_SLEEP: draw_sleep(u); break;
     }
+    if (u->bar) draw_bar(u);
 }
 static Refresh go(Ui *u, Screen s) { u->screen = s; return R_PAGE; }
 
 static Refresh act(Ui *u, Action a, int arg) {
     Device *d = &u->cfg.dev;
+    u->bar = false;
     switch (a) {
     case A_HOME: clock_page(u, false); return go(u, S_HOME);
     case A_ALL: u->view = V_RECENT; u->view_page = 0; return go(u, S_ALL);
@@ -1207,11 +1227,14 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
     case A_CONTENTS: u->contents_page = u->lay_chapter / PER_CONTENTS; return go(u, S_CONTENTS);
-    case A_DEVICE: return go(u, S_DEVICE);
+    case A_DEVICE: u->under = u->screen == S_MENU ? S_READ : u->screen; return go(u, S_DEVICE);
+    case A_BAR_HIDE: return R_PAGE;
     case A_CHAPTER:
         load_layout(u, arg); u->page = 0; u->chapter_seconds = 0; u->page_shown = time(NULL);
         u->screen = S_READ; remember(u); return R_FULL;
-    case A_BACK: u->page_shown = time(NULL); return go(u, S_READ);
+    case A_BACK:
+        if (u->screen == S_DEVICE && u->under != S_READ) return go(u, u->under);
+        u->page_shown = time(NULL); return go(u, S_READ);
     case A_MORE:
         if (u->screen == S_CONTENTS) u->contents_page = (u->contents_page + 1) % ((u->book->chapters.n + PER_CONTENTS - 1) / PER_CONTENTS);
         else if (u->screen == S_DICT) u->dict_page = (u->dict_page + 1) % u->dict_pages;
@@ -1236,6 +1259,7 @@ static Refresh tap(Ui *u, int x, int y) {
         if (my < 90) return go(u, S_MENU);
         return turn(u, mx < 134 ? -1 : 1);
     }
+    if (my < 90 && library_page(u->screen)) { u->bar = true; return R_PAGE; }
     return R_NONE;
 }
 static Refresh set_light_at(Ui *u, float mx) {
@@ -1273,6 +1297,7 @@ Refresh ui_event(Ui *u, Event e) {
         if (dx * dx < dy * dy) return R_NONE;
         {
             int dir = dx < 0 ? 1 : -1;
+            u->bar = false;
             if (u->screen == S_READ) return turn(u, dir);
             if (u->screen == S_CONTENTS) { u->contents_page += dir; return R_PAGE; }
             if (u->screen == S_ALL) { u->view_page += dir; return R_PAGE; }

@@ -1,9 +1,9 @@
 {
- "version": "0.45 Shelley",
- "notes": "One notice on the books page; software is left to the update button.",
+ "version": "0.46 Tolstoy",
+ "notes": "The device page is a tap away from every library page.",
  "files": {
-  "documents/elegant-reader.sh": "bee6b446d37bd30d121d6245babd3fe55af7f374015abca4ec139798a72c757a",
-  "extensions/elegant-reader/VERSION": "468e908c91c3ca4ccb22ee25c750238444832ba299fb0db7182f989047faa1ab",
+  "documents/elegant-reader.sh": "e1a5902c52bb79d0e9fa21563cae4077672a3b9bc3d6bab2d469db5257a3d91e",
+  "extensions/elegant-reader/VERSION": "0f7353c33403a53197478a2b4681f570c842b7766db95e22de09623f881ee1ae",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "fc8033de53334aeebc80e2c786ea178734b8269daf9738beb66ddbfc86045510",
+  "extensions/elegant-reader/elegant-reader": "3ba4701f81d0bcd99c7ad087864bb9296efc40853c9895fdb8f9a6a0bca58746",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "f3967f92c91be0158a7a1d40acb4e864ed2d60db9c96e9cb070e5db1214ee2b4"
  },
@@ -20,7 +20,7 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "468e908c91c3ca4ccb22ee25c750238444832ba299fb0db7182f989047faa1ab",
+  "VERSION": "0f7353c33403a53197478a2b4681f570c842b7766db95e22de09623f881ee1ae",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "cc377c113c6b627278f2e033d50a8c92a400adc7d9b7ca4a3a828bd03462bcf9",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",

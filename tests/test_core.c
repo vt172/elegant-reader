@@ -308,6 +308,19 @@ static void test_focus(const Config *cfg, Canvas *c) {
     remove(path);
 }
 
+/* The device page is a tap on the top away from the library too, and leads back there. */
+static void test_library_device(const Config *cfg, Canvas *c) {
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, device: no book is open */
+    tap(u, c, 395, 140); OK(air == 1);                        /* "on" */
+    tap(u, c, 440, 140); OK(air == 0);                        /* "off" */
+    tap(u, c, 268, 60);                                       /* back to the library */
+    tap(u, c, 268, 30); tap(u, c, 268, 400);                  /* bar, and away again */
+    tap(u, c, 268, 668 - 8);
+    ui_free(u);
+}
+
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
     Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
@@ -319,6 +332,8 @@ static void test_ui(const char *assets) {
     ui_free(u);
     cfg.books_dir = books;
     test_focus(&cfg, &c);
+    remove(path);
+    test_library_device(&cfg, &c);
     remove(path);
     test_section_page(&cfg, &c);
     test_many_by_one(&cfg, &c);

@@ -50,6 +50,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
   Justified and hyphenated.
 - **Chapter opening:** large number, italic title, three-line drop capital.
 - **Menu:** Library, Contents, Device above the page; chapter and time left below.
+- **Over the library:** the same tap near the top brings Library, Search, Device.
   The text does not move.
 - **Contents:** a printed table of contents, with "search" at the foot.
 - **Device:** airplane mode, Wi-Fi and dark mode as "on / off"; brightness slider.
