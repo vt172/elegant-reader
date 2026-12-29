@@ -94,6 +94,7 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     structure(f"{out}/../structure.epub")
     noted(f"{out}/../noted.epub")
+    book(f"{out}/../giant.epub", "Giant", "A", [("1. All of it", [T1] * 2000)])
     parts(f"{out}/../parts-ncx.epub", nav=False)
     parts(f"{out}/../parts-nav.epub", nav=True)
     book(f"{out}/../candide.epub", "Candide", "Voltaire", [("Un", ["Il y avait en Westphalie."])], lang="fr-FR")

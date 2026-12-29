@@ -256,13 +256,36 @@ static void drop_echo(Chapter *ch) {
     ch->paras.n -= drop;
     for (int i = 0; i < ch->pics.n; i++) ch->pics.d[i].para -= drop;
 }
+/* A chapter past this is taken in pieces, so that no page ever needs the whole of it laid out. */
+#define CHAPTER_MOST 400000
+static void push_chapter(Book *b, Chapter *all) {
+    int para = 0, note = 0, pic = 0;
+    do {
+        Chapter c = {.title = xstrdup(all->title), .part = all->part, .opens = all->opens && !para, .cont = para > 0};
+        size_t held = 0;
+        int from = para;
+        for (; para < all->paras.n && (para == from || held < CHAPTER_MOST); para++) {
+            const char *p = all->paras.d[para];
+            held += strlen(p);
+            for (const char *q = p; *q; q++) if (*q == NOTE_OPEN && note < all->notes.n) { PUSH(c.notes, all->notes.d[note]); note++; }
+            for (; pic < all->pics.n && all->pics.d[pic].para == para; pic++) {
+                Picture moved = all->pics.d[pic];
+                moved.para -= from;
+                PUSH(c.pics, moved);
+            }
+            PUSH(c.paras, all->paras.d[para]);
+        }
+        PUSH(b->chapters, c);
+    } while (para < all->paras.n);
+    free(all->title); free(all->paras.d); free(all->notes.d); free(all->pics.d);
+}
 static void end_chapter(Build *s) {
     end_para(s);
     if (s->ch.paras.n) {
         if (!s->ch.title) s->ch.title = xstrdup(trimmed(&s->heading));
         drop_echo(&s->ch);
         if (s->at_start) { s->b->start = s->b->chapters.n; s->at_start = false; }
-        PUSH(s->b->chapters, s->ch);
+        push_chapter(s->b, &s->ch);
     } else { free(s->ch.title); free(s->ch.paras.d); free(s->ch.pics.d); free(s->ch.notes.d); }
     memset(&s->ch, 0, sizeof s->ch);
     s->heading.n = 0; if (s->heading.d) s->heading.d[0] = 0;
