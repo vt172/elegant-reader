@@ -4,10 +4,12 @@
 #include "library.h"
 #include "dict.h"
 #include "ui.h"
+#include "counts.h"
 #include "search.h"
 #include <assert.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utime.h>
 
 static int checks;
 #define OK(x) do { checks++; if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
@@ -64,6 +66,57 @@ static void check_layout(const Chapter *ch, const Style *st) {
     OK(lines == l.lines.n);
     free(want.d); free(got.d);
     layout_free(&l);
+}
+static void write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w"); OK(f); fputs(text, f); fclose(f);
+}
+static void test_counts(void) {
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    char copy[700], dir[700], blocked[700], file[1400];
+    snprintf(copy, sizeof copy, "%s/counted.epub", data);
+    snprintf(dir, sizeof dir, "%s/counts-test", data);
+    mkdir(dir, 0755);
+    size_t len; char *bytes = read_file(book("moby.epub"), &len);
+    FILE *f = fopen(copy, "wb"); OK(bytes && f); fwrite(bytes, 1, len, f); fclose(f); free(bytes);
+    CountsKey k = {dir, copy, "1.0", &st};
+    int got[4] = {0}, want[4] = {3, 5, 7, 2};
+    char cmd[800]; snprintf(cmd, sizeof cmd, "rm -rf '%s/counts'", dir); OK(!system(cmd));
+    OK(!counts_load(&k, got, 4));
+    counts_save(&k, want, 4);
+    OK(counts_load(&k, got, 4) && !memcmp(got, want, sizeof want));
+    CountsKey other = k; other.version = "1.1";
+    OK(!counts_load(&other, got, 4));
+    for (int i = 0; i < 8; i++) {
+        Style changed = st;
+        ((int *)&changed)[i]++;
+        other = k; other.style = &changed;
+        OK(!counts_load(&other, got, 4));
+    }
+    OK(!counts_load(&k, got, 3));
+    struct stat was; OK(!stat(copy, &was));
+    struct utimbuf later = {was.st_atime, was.st_mtime + 10}, back = {was.st_atime, was.st_mtime};
+    OK(!utime(copy, &later) && !counts_load(&k, got, 4));
+    f = fopen(copy, "ab"); fputc(0, f); fclose(f);
+    OK(!utime(copy, &back) && !counts_load(&k, got, 4));
+    /* damaged files */
+    counts_save(&k, want, 4);
+    snprintf(cmd, sizeof cmd, "ls '%s'/counts/*", dir);
+    FILE *p = popen(cmd, "r"); OK(p && fgets(file, sizeof file, p)); pclose(p);
+    file[strcspn(file, "\n")] = 0;
+    char *whole = read_file(file, NULL); OK(whole);
+    char *body = strchr(whole, '\n') + 1;
+    static const char *const bad[] = {"3\n5\n", "3\n5\nseven\n2\n", "3\n5\n0\n2\n", "3\n5\n7\n2"};
+    for (int i = 0; i < 4; i++) {
+        char text[1600];
+        snprintf(text, sizeof text, "%.*s%s", (int)(body - whole), whole, bad[i]);
+        write_file(file, text);
+        OK(!counts_load(&k, got, 4));
+    }
+    free(whole);
+    snprintf(blocked, sizeof blocked, "%s/under", copy);      /* a path under a file cannot be made */
+    other = k; other.data_dir = blocked;
+    counts_save(&other, want, 4);
+    OK(!counts_load(&other, got, 4));
 }
 static void test_parts(void) {
     const char *names[] = {"../parts-ncx.epub", "../parts-nav.epub"};
@@ -538,6 +591,7 @@ int main(int argc, char **argv) {
     test_epub();
     test_parts();
     test_structure();
+    test_counts();
     test_hyphenation();
     test_layout();
     test_library();
