@@ -1016,6 +1016,7 @@ static void sentence(Ui *u, float y, const char *lead, const char *word, Action 
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
     way(u, LEFT, "BACK", A_BACK, 0);
+    btn(u, 0, 0, 536, 120, A_BACK, 0);             /* or a tap anywhere along the top */
     /* the page says how things stand */
     sentence(u, 178, "The page is", u->dark ? "black" : "white", A_DARK, !u->dark);
     sentence(u, 250, "Wi-Fi is", d->airplane() ? "off" : "on", A_WIFI, 0);

@@ -10,6 +10,7 @@
 #pragma GCC diagnostic ignored "-Wunknown-pragmas"
 #include "stb_image.h"
 #include "image.h"
+#include <string.h>
 
 bool image_size(const void *data, size_t n, int *w, int *h) {
     int of;
@@ -17,7 +18,9 @@ bool image_size(const void *data, size_t n, int *w, int *h) {
 }
 void image_draw(Canvas *c, const void *data, size_t n, int x, int y, int w, int h) {
     int sw, sh, of;
-    uint8_t *px = stbi_load_from_memory(data, (int)n, &sw, &sh, &of, 2);   /* grey and alpha */
+    /* a JPEG has nothing clear in it, so grey alone will do: half the room */
+    int step = n > 2 && !memcmp(data, "\xFF\xD8", 2) ? 1 : 2;
+    uint8_t *px = stbi_load_from_memory(data, (int)n, &sw, &sh, &of, step);
     if (!px) return;
     for (int j = 0; j < h; j++) {
         int a = (int)((long)j * sh / h), b = (int)((long)(j + 1) * sh / h);
@@ -28,8 +31,8 @@ void image_draw(Canvas *c, const void *data, size_t n, int x, int y, int w, int 
             unsigned long sum = 0, count = 0;             /* the average of what this pixel covers */
             for (int v = a; v < b; v++)
                 for (int u = l; u < r; u++, count++) {
-                    const uint8_t *p = px + 2 * ((size_t)v * sw + u);
-                    sum += 255 - (255 - p[0]) * p[1] / 255;
+                    const uint8_t *p = px + step * ((size_t)v * sw + u);
+                    sum += step == 1 ? p[0] : 255 - (255 - p[0]) * p[1] / 255;
                 }
             if (x + i >= 0 && x + i < c->w && y + j >= 0 && y + j < c->h) c->px[(y + j) * c->w + x + i] = sum / count;
         }

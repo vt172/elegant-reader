@@ -412,7 +412,7 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     tap(u, c, 396, 122); OK(air == 0);                        /* "on" */
     ui_work(u); ui_draw(u, c);
     tap(u, c, 60, 30);                                        /* Back, to Device */
-    tap(u, c, 60, 30);                                        /* Back, to the library */
+    tap(u, c, 400, 80);                                       /* anywhere on top, to the library */
     tap(u, c, 268, 30); tap(u, c, 268, 400);                  /* bar, and away again */
     tap(u, c, 268, 668 - 8);
     ui_free(u);
