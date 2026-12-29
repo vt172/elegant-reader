@@ -682,5 +682,30 @@ class TestKindleUpdater(unittest.TestCase):
             self.assertEqual(self.read(f"{root}/{self.APP}/VERSION"), "1.0 Old\n")
 
 
+class Pictures(unittest.TestCase):
+    def test_only_oversized_pictures_are_shrunk(self):
+        def png(w, h):
+            return b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"x" * 500
+        asked = []
+
+        def resize(data, suffix, longest):
+            asked.append(longest)
+            return b"small"
+        with tempfile.TemporaryDirectory() as d:
+            book, out = os.path.join(d, "a.epub"), os.path.join(d, "b.epub")
+            with zipfile.ZipFile(book, "w") as z:
+                z.writestr("mimetype", "application/epub+zip")
+                z.writestr("big.png", png(3000, 4000))
+                z.writestr("fine.png", png(800, 600))
+            self.assertTrue(er_meta.shrink_pictures(book, out, resize))
+            self.assertEqual(asked, [1429])
+            with zipfile.ZipFile(out) as z:
+                self.assertEqual(z.read("big.png"), b"small")
+                self.assertEqual(z.read("fine.png"), png(800, 600))
+            with zipfile.ZipFile(book, "w") as z:
+                z.writestr("fine.png", png(800, 600))
+            self.assertFalse(er_meta.shrink_pictures(book, out, resize))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,9 @@
 import difflib
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 import posixpath
 import re
 import time
@@ -175,6 +178,65 @@ def rewrite_epub(source, target, title, author):
     with zipfile.ZipFile(target) as z:
         if z.testzip():
             raise ValueError("the new file is damaged")
+
+
+# ---- pictures no bigger than the screen ----
+SCREEN = (1072, 1448)
+
+
+def picture_size(data):
+    """Width and height of a PNG or JPEG, from its header; None for anything else."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:2] != b"\xff\xd8":
+        return None
+    at = 2
+    while at + 9 < len(data) and data[at] == 0xFF:
+        kind = data[at + 1]
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+        at += 2 + int.from_bytes(data[at + 2:at + 4], "big")
+    return None
+
+
+def _sips(data, suffix, longest):
+    """The Mac's own image tool; None where there is none."""
+    if not shutil.which("sips"):
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        source, target = os.path.join(d, "in" + suffix), os.path.join(d, "out" + suffix)
+        with open(source, "wb") as f:
+            f.write(data)
+        done = subprocess.run(["sips", "-Z", str(longest), source, "--out", target], capture_output=True, timeout=60)
+        if done.returncode or not os.path.exists(target):
+            return None
+        with open(target, "rb") as f:
+            return f.read()
+
+
+def shrink_pictures(source, target, resize=_sips):
+    """A copy of the book whose pictures fit the screen. False, and no copy, if none needed it."""
+    smaller = {}
+    with zipfile.ZipFile(source) as old:
+        for info in old.infolist():
+            suffix = posixpath.splitext(info.filename)[1].lower()
+            if suffix not in (".jpg", ".jpeg", ".png"):
+                continue
+            data = old.read(info)
+            size = picture_size(data)
+            if not size or (size[0] <= SCREEN[0] and size[1] <= SCREEN[1]):
+                continue
+            scale = min(SCREEN[0] / size[0], SCREEN[1] / size[1])
+            new = resize(data, suffix, round(max(size) * scale))
+            if new and len(new) < len(data):
+                smaller[info.filename] = new
+        if not smaller:
+            return False
+        with zipfile.ZipFile(target, "w") as out:
+            infos = sorted(old.infolist(), key=lambda i: i.filename != "mimetype")
+            for info in infos:
+                out.writestr(info, smaller.get(info.filename) or old.read(info))
+    return True
 
 
 # ---- the same book twice ----

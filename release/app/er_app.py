@@ -421,6 +421,12 @@ class Companion:
                     size = os.path.getsize(local)
                 except OSError:
                     raise DeviceError(f"{name} is no longer where it was. Sync again.")
+                small = os.path.join(self.tmp, "small.epub")
+                try:                      # the Kindle gets pictures its size; yours are untouched
+                    if er_meta.shrink_pictures(local, small):
+                        local, size = small, os.path.getsize(small)
+                except Exception as e:    # a book that resists is sent as it is
+                    self.note(f"pictures left as they were in {name}: {e}")
                 self.device.write(local, f"documents/{name}")
                 # we know its title already: no need to fetch it back off the Kindle to learn it
                 cache[f"documents/{name}:{size}"] = list(self.meta[token])
