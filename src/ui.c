@@ -598,9 +598,9 @@ static void draw_contents(Ui *u) {
     deed(u, "search", A_SEARCH_BOOK, 0);
     turning(u, u->contents_page, pages);
 }
-#define TRACK_X 70           /* the brightness line */
-#define TRACK_W 396
-#define TRACK_Y 640
+#define TRACK_X 122          /* the brightness line, between its two words */
+#define TRACK_W 278
+#define TRACK_Y (FOOT + 22)
 /* The Kindle answers in blocks headed "Hash Index: n", one "name = value" to a line.
    A name seen twice (two bands) is listed once. */
 static int wifi_add(Network *out, int n, int max, const Network *w) {
@@ -779,30 +779,31 @@ static void draw_update(Ui *u) {
 static void sentence(Ui *u, float y, const char *lead, const char *word, Action a, int arg) {
     float x = 60 + T(u, 60, y, 416, F_REGULAR, 40, 56, LEFT, 0, lead) + 10;
     float w = T(u, x, y, 200, F_ITALIC, 40, 56, LEFT, 0, word);
-    box(u, x - 2, y + 52, w + 4, 2, INK);
-    T(u, x + w + 3, y, 20, F_REGULAR, 40, 56, LEFT, 0, ".");
+    box(u, x, y + 55, w, 2, INK);
+    T(u, x + w + 2, y, 20, F_REGULAR, 40, 56, LEFT, 0, ".");
     btn(u, 40, y - 6, 456, 70, a, arg);
 }
+#define COLOPHON 418         /* one paragraph: the hint, the version, the battery */
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
     way(u, LEFT, "BACK", A_BACK, 0);
     /* the page says how things stand */
-    sentence(u, 150, "The page is", u->dark ? "black" : "white", A_DARK, !u->dark);
-    sentence(u, 222, "Wi-Fi is", d->airplane() ? "off" : "on", A_WIFI, 0);
-    sentence(u, 294, "Sync is", u->sync_on && !d->airplane() ? "on" : "off", A_SYNC, 0);
-    T(u, 60, 372, 416, F_ITALIC, 21, 30, LEFT, 0, "Hold Wi-Fi or Sync for more.");
+    sentence(u, 178, "The page is", u->dark ? "black" : "white", A_DARK, !u->dark);
+    sentence(u, 250, "Wi-Fi is", d->airplane() ? "off" : "on", A_WIFI, 0);
+    sentence(u, 322, "Sync is", u->sync_on && !d->airplane() ? "on" : "off", A_SYNC, 0);
+    T(u, 60, COLOPHON, 416, F_ITALIC, 21, 30, LEFT, 0, "Hold Wi-Fi or Sync for more.");
     /* and ends, as a book does, with a colophon */
     char number[96];
     char *named = strchr(u->version, ' ');
     if (named) snprintf(number, sizeof number, "Version %.*s, \xE2\x80\x9C%s\xE2\x80\x9D.", (int)(named - u->version), u->version, named + 1);
     else snprintf(number, sizeof number, "Version %s.", u->version);
     const char *newer = "Look for a newer one";
-    float y = 508, x = 60 + T(u, 60, y, 416, F_ITALIC, 21, 30, LEFT, 0, number) + 6;
+    float y = COLOPHON + 30, x = 60 + T(u, 60, y, 416, F_ITALIC, 21, 30, LEFT, 0, number) + 6;
     if (x + tw(u, F_ITALIC, 21, newer, 0) > 470) { x = 60; y += 30; }
     float w = T(u, x, y, 300, F_ITALIC, 21, 30, LEFT, 0, newer);
     box(u, x, y + 27, w, 1, INK);
     T(u, x + w + 1, y, 12, F_ITALIC, 21, 30, LEFT, 0, ".");
-    btn(u, 40, 500, 456, y + 38 - 500, A_UPDATE, 0);
+    btn(u, 40, COLOPHON + 30, 456, y - COLOPHON + 8, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
         char line[64];
@@ -814,8 +815,8 @@ static void draw_device(Ui *u) {
     box(u, TRACK_X, TRACK_Y, TRACK_W, 1, INK);
     box(u, TRACK_X, TRACK_Y - 1, at - TRACK_X, 3, INK);
     gfx_circle(u->c, (int)(at * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
-    T(u, 60, TRACK_Y + 20, 80, F_ITALIC, 21, 30, LEFT, 0, "dim");
-    T(u, 396, TRACK_Y + 20, 80, F_ITALIC, 21, 30, RIGHT, 0, "bright");
+    T(u, 60, FOOT, 60, F_ITALIC, 22, 40, LEFT, 0, "dim");
+    T(u, 396, FOOT, 80, F_ITALIC, 22, 40, RIGHT, 0, "bright");
 }
 
 /* ---------------- dictionary ---------------- */

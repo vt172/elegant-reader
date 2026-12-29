@@ -518,7 +518,7 @@ static void test_ui(const char *assets) {
     tap(u, &c, 396, 122); OK(air == 0);
     ui_work(u); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back, to Device */
-    ui_event(u, (Event){E_SWIPE, 952, 1280, 536, 1280}); OK(light == 24);
+    ui_event(u, (Event){E_SWIPE, 952, 1372, 536, 1372}); OK(light == 24);
     ui_event(u, (Event){E_SLEEP, 0, 0, 0, 0}); ui_draw(u, &c);
     ui_event(u, (Event){E_WAKE, 0, 0, 0, 0}); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back */
