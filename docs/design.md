@@ -57,7 +57,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
 - **Over the library:** the same tap near the top brings Device; on the first page, Close too.
   The text does not move.
 - **Contents:** a printed table of contents, no side lines. Parts are headings (number in small italic, name large);
-  only the one you are in shows its chapters, a tap opens another. Your place in italic with a leaf. BACK in capitals,
+  every chapter laid out beneath, nothing to open. Your place in italic with a leaf. BACK in capitals,
   as everywhere; "search" at the foot.
 - **Nothing in focus:** one sentence and "Choose a book". The chooser takes a book on a tap, with
   "Find a title" for large libraries; while a place is free the focus page offers "add another".

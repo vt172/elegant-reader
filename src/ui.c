@@ -23,7 +23,7 @@ typedef enum {
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
     A_UPDATE, A_RESTART,
     A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
-    A_SYNC, A_SYNC_DONE, A_PART
+    A_SYNC, A_SYNC_DONE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -35,7 +35,7 @@ struct Ui {
     Canvas *c;
     Screen screen, back;
     View view;
-    int view_page, found_page, contents_page, contents_pages, open_part, want_part, dict_page, section, section_page, pick;
+    int view_page, found_page, contents_page, contents_pages, dict_page, section, section_page, pick;
     int author;                            /* on the section page: a book by the author shown instead, or -1 */
     Screen from;                           /* where a held book was held */
     VEC(Button) buttons;
@@ -480,7 +480,7 @@ static const char *split_part(const char *title, char *label, size_t n) {
 /* One line of the Contents: a part's heading, or a chapter. */
 typedef struct { int chapter, part; bool heading; } TocRow;
 typedef VEC(TocRow) TocRows;
-/* Parts are headings; only the open one shows what is in it. */
+/* Parts are headings over their chapters, all of them laid open. */
 static void contents_entries(Ui *u, TocRows *out) {
     const Book *b = u->book;
     for (int i = 0; i < b->chapters.n; i++) {
@@ -490,7 +490,7 @@ static void contents_entries(Ui *u, TocRows *out) {
             TocRow e = {i, c->part, true};
             PUSH(*out, e);
         }
-        if (c->part == u->open_part && !c->opens) { TocRow e = {i, c->part, false}; PUSH(*out, e); }
+        if (!c->opens) { TocRow e = {i, c->part, false}; PUSH(*out, e); }
     }
 }
 /* A chapter's name, split over two lines if it must be. */
@@ -536,15 +536,15 @@ static void draw_contents(Ui *u) {
         TocRow *e = &all.d[k];
         bool after = k && !all.d[k - 1].heading && all.d[k - 1].part;
         float h = entry_height(u, e, after);
-        if (!first.n || y + h > CONTENTS_END) { PUSH(first, k); y = CONTENTS_TOP; h = entry_height(u, e, false); }
+        /* a heading takes its first chapter with it */
+        float keep = e->heading && k + 1 < all.n && !all.d[k + 1].heading ? entry_height(u, &all.d[k + 1], false) : 0;
+        if (!first.n || y + h + keep > CONTENTS_END) { PUSH(first, k); y = CONTENTS_TOP; h = entry_height(u, e, false); }
         y += h;
         const Chapter *cur = &u->book->chapters.d[u->lay_chapter];
-        if (u->want_part ? e->heading && e->part == u->want_part
-                         : (e->heading ? cur->part == e->part : e->chapter == u->lay_chapter)) mine = first.n - 1;
+        if (e->heading ? cur->opens && cur->part == e->part : e->chapter == u->lay_chapter) mine = first.n - 1;
     }
     if (u->contents_find && mine >= 0) u->contents_page = mine;
     u->contents_find = false;
-    u->want_part = 0;
     int pages = u->contents_pages = first.n;
     if (u->contents_page >= pages) u->contents_page = pages - 1;
     if (u->contents_page < 0) u->contents_page = 0;
@@ -562,15 +562,14 @@ static void draw_contents(Ui *u) {
                                           : entry_name(u, e->chapter, num, sizeof num, other, sizeof other);
             if (!e->heading) label[0] = 0;
             const Chapter *cur = &u->book->chapters.d[u->lay_chapter];
-            bool here = e->heading ? cur->part == e->part && (e->part != u->open_part || cur->opens)
+            bool here = e->heading ? cur->opens && cur->part == e->part
                                    : e->chapter == u->lay_chapter;
             Face f = here ? F_ITALIC : F_REGULAR;
             if (label[0]) { T(u, 60, y, 370, F_ITALIC, 17, 22, LEFT, 0, label); y += 20; }
             float w = T(u, 60, y, 370, f, 30, 40, LEFT, 0, fit(u, f, 30, 0, name, 360));
             if (here) T(u, 60 + w + 8, y, 30, F_REGULAR, 20, 40, LEFT, 0, "\xE2\x9D\xA6");
             page_number(u, e->chapter, y + 6, f);
-            btn(u, 40, top, 456, h, e->heading && e->part != u->open_part ? A_PART : A_CHAPTER,
-                e->heading && e->part != u->open_part ? e->part : e->chapter);
+            btn(u, 40, top, 456, h, A_CHAPTER, e->chapter);
         } else {
             char num[16], label[64], line[256];
             const char *name = entry_name(u, e->chapter, num, sizeof num, label, sizeof label);
@@ -1667,10 +1666,8 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
     case A_CONTENTS:
-        u->open_part = u->book->chapters.d[u->lay_chapter].part;
         u->contents_find = true;
         return go(u, S_CONTENTS);
-    case A_PART: u->open_part = arg; u->want_part = arg; u->contents_find = true; return R_PAGE;
     case A_DEVICE:
         if (!arg) u->under = u->screen == S_MENU ? S_READ : u->screen;     /* arg: back from updating */
         return go(u, S_DEVICE);

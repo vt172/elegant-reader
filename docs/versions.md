@@ -84,5 +84,6 @@ The name is part of `VERSION`.
 | 0.57 | Eliot | The Device page says how things stand; books added while the app is busy are no longer lost |
 | 0.57.1 | Eliot | The app stays usable while it sends or compares; the battery is in figures |
 | 0.58 | Faulkner | One header and footer on every page; Contents shows parts and chapters, without side lines |
+| 0.58.1 | Faulkner | Contents lays every part open |
 
 Next: G.
