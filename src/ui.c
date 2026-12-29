@@ -5,6 +5,7 @@
    (536 x 724) and are scaled to the panel, 2x on the Kindle. */
 #include "ui.h"
 #include "zip.h"
+#include "image.h"
 #include "library.h"
 #include "layout.h"
 #include "dict.h"
@@ -16,13 +17,13 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC, S_TITLE } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC, S_TITLE, S_PLATE, S_NOTES } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_RADIO, A_DARK, A_PAGE_NEXT, A_RESUME,
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
-    A_UPDATE, A_RESTART, A_CANCEL, A_BEGIN,
+    A_UPDATE, A_RESTART, A_CANCEL, A_BEGIN, A_PLATE, A_NOTES,
     A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
     A_SYNC, A_SYNC_DONE
 } Action;
@@ -75,6 +76,7 @@ struct Ui {
     Style style;
     Layout lay;
     int lay_chapter, page;                 /* page within the chapter */
+    int plate, leaf;                       /* the picture looked at; the page of notes */
     VEC(int) chapter_pages;
     time_t page_shown;
     double chapter_seconds;
@@ -197,6 +199,10 @@ static void split_title(const char *title, char *num, size_t nn, const char **re
     while (*q == ' ') q++;
     *rest = q;
 }
+static int clamp_page(int *page, int pages);
+static void turning(Ui *u, int page, int pages);
+static const char *number_word(int n);
+static int wrap(Ui *u, const char *s, Face f, float size, float track, float max, char lines[][200], int most);
 static void load_layout(Ui *u, int chapter) {
     if (u->lay_chapter == chapter) return;
     layout_free(&u->lay);
@@ -232,7 +238,9 @@ static void page_quote(Ui *u, char *out, int max) {
         Line ln = u->lay.lines.d[i];
         for (int k = ln.first; k < ln.first + ln.count; k++) {
             Run r = u->lay.runs.d[k];
+            if (r.note >= 0) continue;
             const char *p = u->book->chapters.d[u->lay_chapter].paras.d[r.para];
+            if (ln.pic >= 0 || ln.small) continue;
             if (!t.n && !from && k == 0) str_add(&t, u->lay.drop, strlen(u->lay.drop));
             else if (t.n && r.start && p[r.start - 1] == ' ') str_add(&t, " ", 1);
             else if (t.n && k == ln.first && !r.start) str_add(&t, " ", 1);
@@ -262,10 +270,10 @@ static void remember(Ui *u) {
     LBook *b = current(u);
     if (!b || !u->book) return;
     Page pg = u->lay.pages.d[u->page];
+    int para, off;
     b->chapter = u->lay_chapter;
-    if (pg.count) {
-        Run r = u->lay.runs.d[u->lay.lines.d[pg.first].first];
-        b->para = r.para; b->off = r.start;
+    if (layout_start(&u->lay, u->page, &para, &off)) {
+        b->para = para; b->off = off;
     } else { b->para = u->book->chapters.d[u->lay_chapter].paras.n; b->off = 0; }
     int was = b->page, total = total_pages(u);
     b->page = global_page(u); b->pages = total;
@@ -359,22 +367,147 @@ static void find_passages(Ui *u) {
 }
 
 /* ---------------- reading screens ---------------- */
+static char *picture_data(Ui *u, int pic, size_t *len) {
+    Zip *z = zip_open(u->lib.books.d[u->cur].path);
+    char *data = z ? zip_read(z, u->book->chapters.d[u->lay_chapter].pics.d[pic].name, len) : NULL;
+    zip_close(z);
+    return data;
+}
+/* One line of runs, in device pixels, its middle set in a line h tall. */
+static void draw_line(Ui *u, char *const *paras, const Run *runs, Line ln, int px, float x, float y, int h) {
+    float asc = text_ascent(F_REGULAR, px), desc = text_descent(F_REGULAR, px);
+    float base = y + (h - asc - desc) / 2 + asc;
+    for (int k = ln.first; k < ln.first + ln.count; k++) {
+        Run r = runs[k];
+        const char *p = paras[r.para] + r.start;
+        char tmp[256];
+        int len = r.len;
+        if (r.hyphen && len < 254) { memcpy(tmp, p, len); tmp[len++] = '-'; p = tmp; }
+        if (r.note >= 0) text_draw(u->c, F_REGULAR, u->style.note_px, x + r.x + 1, base - px * .36f, p, len, 0, INK);
+        else text_draw(u->c, r.italic ? F_ITALIC : F_REGULAR, px, x + r.x, base, p, len, 0, INK);
+    }
+}
 static void draw_runs(Ui *u, int first_line, int count, float top) {
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
-    int px = u->style.px;
-    float asc = text_ascent(F_REGULAR, px), desc = text_descent(F_REGULAR, px);
+    float y = top * u->s;
     for (int i = 0; i < count; i++) {
         Line ln = u->lay.lines.d[first_line + i];
-        float base = top * u->s + i * u->style.line_h + (u->style.line_h - asc - desc) / 2 + asc;
-        for (int k = ln.first; k < ln.first + ln.count; k++) {
-            Run r = u->lay.runs.d[k];
-            const char *p = ch->paras.d[r.para] + r.start;
-            char tmp[256];
-            int len = r.len;
-            if (r.hyphen && len < 254) { memcpy(tmp, p, len); tmp[len++] = '-'; p = tmp; }
-            text_draw(u->c, r.italic ? F_ITALIC : F_REGULAR, px, 60 * u->s + r.x, base, p, len, 0, INK);
-        }
+        if (ln.pic >= 0) {
+            size_t len;
+            char *data = picture_data(u, ln.pic, &len);
+            int x = (int)(60 * u->s) + (u->style.width - ln.pic_w) / 2, at = (int)y + (ln.h - ln.pic_h) / 2;
+            /* a caption takes the lower margin, so the picture sits against the upper one */
+            if (data) image_draw(u->c, data, len, x, at, ln.pic_w, ln.pic_h);
+            free(data);
+            /* the middle of it opens it; the sides still turn the page */
+            float t = at / u->s, h = ln.pic_h / u->s;
+            if (t < 90) h -= 90 - t, t = 90;
+            if (h > 0) btn(u, 134, t, 268, h, A_PLATE, ln.pic);
+        } else draw_line(u, ch->paras.d, u->lay.runs.d, ln, ln.small ? u->style.note_px : u->style.px, 60 * u->s, y,
+                         ln.small ? u->style.note_line_h : u->style.line_h);
+        y += ln.h;
     }
+}
+/* The page's notes, at its foot, under a short rule. */
+static void draw_foot(Ui *u, Page pg) {
+    if (!pg.notes) return;
+    const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
+    int px = u->style.note_px, lh = u->style.note_line_h;
+    float left = 60 * u->s, top = 668 * u->s - pg.foot, y = top + lh;
+    bool cut = false;
+    int unshown = 0;
+    box(u, 60, (top + lh / 2) / u->s, 60, 1, INK);
+    for (int i = pg.note; i < pg.note + pg.notes; i++) {
+        const NoteLay *nl = &u->lay.notes.d[i];
+        const Note *nt = &ch->notes.d[i];
+        if (!nl->shown) { unshown++; continue; }
+        float asc = text_ascent(F_REGULAR, px), desc = text_descent(F_REGULAR, px);
+        text_draw(u->c, F_REGULAR, px * 4 / 5, left, y + (lh - asc - desc) / 2 + asc - px * .3f, nt->mark, strlen(nt->mark), 0, INK);
+        for (int k = 0; k < nl->shown; k++, y += lh) {
+            Line ln = nl->lines.d[k];
+            bool last = k == nl->shown - 1 && nl->shown < nl->lines.n;
+            if (!last) { draw_line(u, nt->paras.d, nl->runs.d, ln, px, left, y, lh); continue; }
+            /* room made for the invitation, straight after the last word that stays */
+            const char *on = "\xE2\x80\xA6 read on";
+            float room = u->style.width - text_width(F_ITALIC, px, on, strlen(on), 0) - px / 3, end = 0;
+            int keep = 0;
+            while (keep < ln.count && nl->runs.d[ln.first + keep].x + nl->runs.d[ln.first + keep].w <= room)
+                end = nl->runs.d[ln.first + keep].x + nl->runs.d[ln.first + keep].w, keep++;
+            ln.count = keep;
+            draw_line(u, nt->paras.d, nl->runs.d, ln, px, left, y, lh);
+            text_draw(u->c, F_ITALIC, px, left + end + (keep ? px / 4 : 0), y + (lh - asc - desc) / 2 + asc, on, strlen(on), 0, INK);
+            cut = true;
+        }
+        y += lh / 4;
+    }
+    if (unshown) {
+        char more[64];
+        snprintf(more, sizeof more, "and %s more \xE2\x80\xA6 read on", number_word(unshown));
+        T(u, 60, (y - lh / 4) / u->s, 416, F_ITALIC, px / u->s, lh / u->s, LEFT, 0, more);
+        cut = true;
+    }
+    if (cut) btn(u, 40, top / u->s, 456, 676 - top / u->s, A_NOTES, 0);
+}
+/* A picture by itself, as large as the page allows. */
+static void draw_plate(Ui *u) {
+    const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
+    const Picture *pic = &ch->pics.d[u->plate];
+    const char *cap = ch->paras.d[pic->para] + 1;
+    float w = 512, h = w * pic->h / pic->w, most = *cap ? 620 : 690;
+    if (h > most) { w = w * most / h; h = most; }
+    float y = (*cap ? 340 : 362) - h / 2;
+    size_t len;
+    char *data = picture_data(u, u->plate, &len);
+    if (data) image_draw(u->c, data, len, (int)((268 - w / 2) * u->s), (int)(y * u->s), (int)(w * u->s), (int)(h * u->s));
+    free(data);
+    if (*cap) {
+        char lines[3][200], plain[600];
+        int n = 0;
+        for (const char *p = cap; *p && n < 599; p++) if ((unsigned char)*p > PARA_MARKS) plain[n++] = *p;
+        plain[n] = 0;
+        int k = wrap(u, plain, F_ITALIC, 19, 0, 440, lines, 2);
+        for (int i = 0; i < k; i++) T(u, 40, y + h + 14 + i * 27, 456, F_ITALIC, 19, 27, CENTER, 0, lines[i]);
+    }
+    btn(u, 0, 0, 536, 724, A_BACK, 0);
+}
+/* All of this page's notes, whole, set for reading; as many leaves as they need. */
+static void draw_leaf(Ui *u) {
+    const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
+    Page pg = u->lay.pages.d[u->page];
+    int px = u->style.px * 18 / 19, lh = u->style.line_h * 26 / 28;
+    float left = 60 * u->s, bottom = 640 * u->s, y = 48 * u->s;
+    int leaf = 0, leaves = 1;
+    Style st = u->style;
+    st.px = px; st.line_h = lh; st.indent = u->style.indent * 18 / 19;
+    for (int pass = 0; pass < 2; pass++) {             /* count the leaves, then draw one */
+        y = 48 * u->s; leaf = 0;
+        for (int i = pg.note; i < pg.note + pg.notes; i++) {
+            const Note *nt = &ch->notes.d[i];
+            Chapter c = {0};
+            c.paras.d = nt->paras.d; c.paras.n = nt->paras.n;
+            /* the same breaking as the page, at the leaf's size */
+            Layout one;
+            Style broad = st;
+            broad.lines = broad.first_lines = 10000;
+            layout_note(&c, nt->mark, &broad, &one);
+            for (int k = 0; k < one.lines.n; k++) {
+                if (y + lh > bottom) { leaf++; y = 48 * u->s; }
+                if (pass && leaf == u->leaf) {
+                    if (!k) text_draw(u->c, F_REGULAR, px * 4 / 5, left, y + lh * .55f, nt->mark, strlen(nt->mark), 0, INK);
+                    draw_line(u, nt->paras.d, one.runs.d, one.lines.d[k], px, left, y, lh);
+                }
+                y += lh;
+            }
+            y += lh / 2;
+            layout_free(&one);
+        }
+        if (!pass) { leaves = leaf + 1; clamp_page(&u->leaf, leaves); }
+    }
+    turning(u, u->leaf, leaves);
+    char back[48];
+    snprintf(back, sizeof back, "back to page %d", global_page(u));
+    T(u, 60, FOOT, 416, F_ITALIC, 22, 40, CENTER, 0, back);
+    btn(u, 178, FOOT - 20, 180, 80, A_BACK, 0);
 }
 static float page_top(Ui *u) { return u->page ? 56 : 300; }
 
@@ -411,9 +544,10 @@ static void draw_page(Ui *u, bool folio) {
         }
     }
     draw_runs(u, pg.first, pg.count, page_top(u));
+    draw_foot(u, pg);
     bool brief = ch->paras.n <= 2 && u->lay.pages.n <= 2;   /* an epigraph or part opener */
     if (u->page == u->lay.pages.n - 1 && !brief) {      /* chapter end */
-        float used = pg.count * u->style.line_h / u->s;
+        float used = pg.used / u->s;
         float y = pg.count ? page_top(u) + used + 30 : 320;
         T(u, 0, y, 536, F_REGULAR, 40, 0, CENTER, 0, "\xE2\x9D\xA6");
         char a[96], b[96];
@@ -803,13 +937,9 @@ static void draw_title(Ui *u) {
     T(u, 60, y + 14, 416, F_ITALIC, 24, 32, CENTER, 0, fit(u, F_ITALIC, 24, 0, b->by, 416));
     snprintf(pages, sizeof pages, n == 1 ? "1 page" : "%d pages", n);
     T(u, 60, y + 62, 416, F_REGULAR, 20, 28, CENTER, 0, pages);
-    /* the one solid thing on the page: black, its words cut out of it */
-    float bw = tw(u, F_REGULAR, 30, "Open", 0) + 150, bx = 268 - bw / 2;
-    T(u, 60, 628, 416, F_REGULAR, 30, 64, CENTER, 0, "Open");
-    for (int py = (int)(628 * u->s); py < (int)(692 * u->s); py++)
-        for (int px = (int)(bx * u->s); px < (int)((bx + bw) * u->s); px++)
-            u->c->px[py * u->c->w + px] = 255 - u->c->px[py * u->c->w + px];
-    btn(u, bx - 20, 612, bw + 40, 96, A_BEGIN, 0);
+    /* plain type, close under what it opens */
+    T(u, 60, y + 132, 416, F_REGULAR, 32, 44, CENTER, 0, "Open");
+    btn(u, 178, y + 112, 180, 84, A_BEGIN, 0);
 }
 static void draw_opening(Ui *u) {
     char lines[3][200];
@@ -917,12 +1047,14 @@ static void draw_dict(Ui *u) {
 static int word_at(Ui *u, int x, int y, char *out, int max) {
     Page pg = u->lay.pages.d[u->page];
     float mx = x / u->s - 60, my = y / u->s - page_top(u);
-    int line = (int)(my * u->s / u->style.line_h);
-    if (my < 0 || line >= pg.count) return -1;
+    int line = 0;
+    for (float down = my * u->s; line < pg.count && down >= u->lay.lines.d[pg.first + line].h; line++)
+        down -= u->lay.lines.d[pg.first + line].h;
+    if (my < 0 || line >= pg.count || u->lay.lines.d[pg.first + line].small) return -1;
     Line ln = u->lay.lines.d[pg.first + line];
     for (int k = ln.first; k < ln.first + ln.count; k++) {
         Run r = u->lay.runs.d[k];
-        if (mx * u->s < r.x - 4 || mx * u->s > r.x + r.w + 4) continue;
+        if (r.note >= 0 || mx * u->s < r.x - 4 || mx * u->s > r.x + r.w + 4) continue;
         const char *p = u->book->chapters.d[u->lay_chapter].paras.d[r.para];
         /* grow to the whole word, which may be hyphenated across two lines */
         int a = r.start, b = r.start + r.len;
@@ -956,6 +1088,7 @@ static void highlight(Ui *u, int from, int to) {
     fprintf(f, "%s, page %d\n\"", current(u)->title, global_page(u));
     for (int k = from; k <= to; k++) {
         Run r = u->lay.runs.d[k];
+        if (r.note >= 0) continue;
         char buf[256];
         plain(u->book->chapters.d[u->lay_chapter].paras.d[r.para], r.start, r.len, buf, 250);
         fprintf(f, "%s%s", k > from ? " " : "", buf);
@@ -1628,6 +1761,8 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_DICT: draw_dict(u); break;
     case S_UPDATE: draw_update(u); break;
     case S_TITLE: draw_title(u); break;
+    case S_PLATE: draw_plate(u); break;
+    case S_NOTES: draw_leaf(u); break;
     case S_WIFI: draw_wifi(u); break;
     case S_JOIN: draw_join(u); break;
     case S_SYNC: draw_sync(u); break;
@@ -1757,13 +1892,16 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_CHAPTER:
         load_layout(u, arg); u->page = 0; u->chapter_seconds = 0; u->page_shown = time(NULL);
         u->screen = S_READ; remember(u); return R_FULL;
+    case A_PLATE: u->plate = arg; u->screen = S_PLATE; return R_FULL;      /* a picture wants a clean sheet */
+    case A_NOTES: u->leaf = 0; return go(u, S_NOTES);
     case A_BEGIN: u->screen = S_READ; u->page_shown = time(NULL); remember(u); return R_FULL;
     case A_BACK:
         if (u->screen == S_TITLE) return go(u, u->picked_from);
         if (u->screen == S_DEVICE && u->under != S_READ) return go(u, u->under);
         u->page_shown = time(NULL); return go(u, S_READ);
     case A_MORE:
-        if (u->screen == S_CONTENTS && u->contents_pages) u->contents_page = (u->contents_page + 1) % u->contents_pages;
+        if (u->screen == S_NOTES) u->leaf++;
+        else if (u->screen == S_CONTENTS && u->contents_pages) u->contents_page = (u->contents_page + 1) % u->contents_pages;
         else if (u->screen == S_DICT) u->dict_page = (u->dict_page + 1) % u->dict_pages;
         else if (u->screen == S_FOUND) u->found_page++;
         else if (u->screen == S_PASSAGES) u->passage_page = (u->passage_page + 1) % passage_screens(u, 0, false, NULL);
@@ -1845,6 +1983,7 @@ Refresh ui_event(Ui *u, Event e) {
             u->bar = false;
             if (u->screen == S_READ) return turn(u, dir);
             if (u->screen == S_CONTENTS) { u->contents_page += dir; return R_PAGE; }
+            if (u->screen == S_NOTES) { u->leaf += dir; return R_PAGE; }
             if (u->screen == S_ALL || u->screen == S_CHOOSE) { u->view_page += dir; return R_PAGE; }
             if (u->screen == S_SECTION) { u->section_page += dir; return R_PAGE; }
             if (u->screen == S_FOUND) { u->found_page += dir; return R_PAGE; }
@@ -1918,6 +2057,8 @@ Ui *ui_new(const Config *cfg) {
     st->first_lines = (int)(368 * u->s) / st->line_h;    /* from y=300 */
     st->drop_px = (int)((2 * st->line_h + 0.65f * st->px) / 0.65f);
     st->end_lines = (int)(170 * u->s / st->line_h) + 1;
+    st->note_px = st->px * 16 / 19;
+    st->note_line_h = st->line_h * 23 / 28;
     lib_open(&u->lib, cfg->data_dir, cfg->asset_dir);
     snprintf(path, sizeof path, "%s/sync-on", cfg->data_dir);
     u->sync_on = !access(path, F_OK);

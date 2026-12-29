@@ -26,7 +26,10 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
   Plain words everywhere else.
 
 ## Library
-- **A new book** is introduced before it opens: title, author, the number of pages, and one black button, "Open".
+- **Footnotes** stand at the foot of their page, under a short rule, in at most half of it; a long one ends
+  "… read on", which sets all that page's notes whole.
+- **Pictures** sit in the column with their captions; a tap on the middle of one shows it alone.
+- **A new book** is introduced before it opens: title, author, the number of pages, and "Open" close under them.
 - **Home:** the current book as a title page with the line where you stopped, three
   other books, then "All books" and "Search".
   With books in focus (four at most) it is the same page holding only those, last read first,

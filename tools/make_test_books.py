@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes a few small EPUB files for the tests and the simulator."""
-import sys, zipfile, os
+import sys, zipfile, os, struct, zlib
 
 T1 = ("Aside from those more obvious considerations touching Moby Dick, which could not but occasionally awaken in any man\u2019s soul some alarm, there was another thought, or rather vague, nameless horror concerning him, which at times by its intensity completely overpowered all the rest; and yet so mystical and well nigh ineffable was it, that I almost despair of putting it in a comprehensible form.")
 T2 = ("It was the whiteness of the whale that above all things appalled me. But how can I hope to explain myself here; and yet, in some dim, random way, explain myself I must, else all these chapters might be naught.")
@@ -63,9 +63,37 @@ def parts(path, nav):
                         f'<item id="t" href="{toc}" {kind}/></manifest><spine>{refs}</spine></package>')
     z.close()
 
+def noted(path):
+    """Footnotes as publishers make them, and a picture."""
+    def png(w, h):
+        row = b"".join(b"\x00" + bytes(40 if (x // 40 + y // 40) % 2 else 220 for x in range(w)) for y in range(h))
+        chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row)) + chunk(b"IEND", b"")
+    long = " ".join([T3] * 5)
+    body = (f'<h1>Of Notes</h1><p class="n">CHAPTER</p><p class="t"><b>Of Notes</b></p><p>{T1} The whale<a epub:type="noteref" href="#a">1</a> is white.</p>'
+            f'<p>{T2} So is the bear.<sup><a id="r2" href="#b">2</a></sup> And the shark<a href="notes.xhtml#c">[3]</a> too.</p>'
+            f'<figure><img src="art/whale.png"/><figcaption>The <i>Sperm</i> Whale</figcaption></figure>'
+            f'<img src="art/tiny.png"/><p>{T3} See page <a href="#far">12</a> for more.</p>'
+            + "".join(f"<p>{p}</p>" for p in [T1, T2, T3] * 3)
+            + '<aside epub:type="footnote" id="a"><p>A short note, <i>briefly</i>.</p></aside>'
+            f'<p class="footnote" id="b"><a href="#r2">2.</a> {long}</p>'
+            f'<p id="far">{T2}</p>')
+    notes = f'<h1>Notes</h1><div><p><a id="c">3.</a> {T4}</p></div>'
+    z = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>')
+    z.writestr("c.opf", '<package><metadata><dc:title>Notes</dc:title><dc:creator>A</dc:creator></metadata><manifest>'
+               '<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/>'
+               '</manifest><spine><itemref idref="a"/><itemref idref="n"/></spine></package>')
+    for name, text in (("a", body), ("notes", notes)):
+        z.writestr(f"{name}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>{text}</body></html>')
+    z.writestr("art/whale.png", png(400, 280))
+    z.writestr("art/tiny.png", png(30, 30))
+    z.close()
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     structure(f"{out}/../structure.epub")
+    noted(f"{out}/../noted.epub")
     parts(f"{out}/../parts-ncx.epub", nav=False)
     parts(f"{out}/../parts-nav.epub", nav=True)
     body = [T1, T2, T3] * 4 + [T4]

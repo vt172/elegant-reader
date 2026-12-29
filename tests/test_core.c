@@ -84,13 +84,13 @@ static void test_structure(void) {
     OK(c->paras.d[0][0] == PARA_QUOTE);                       /* epigraph */
     OK(c->paras.d[2][0] == PARA_HEAD && !strcmp(c->paras.d[2] + 1, "Confirmation Bias"));
     OK(c->paras.d[3][0] == PARA_HEAD && !strcmp(c->paras.d[3] + 1, "Keys to Human Nature"));
-    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
     check_layout(c, &st);
     epub_free(b);
 }
 static void test_layout(void) {
     Book *b = epub_open(book("moby.epub"), false);
-    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
     check_layout(&b->chapters.d[0], &st);
     Layout l;
     layout_chapter(&b->chapters.d[0], &st, &l);
@@ -109,6 +109,31 @@ static void test_layout(void) {
     layout_chapter(&odd, &st, &o);                            /* must not loop or crash */
     OK(o.lines.n >= 2);
     layout_free(&o);
+}
+static void test_notes(void) {
+    Book *b = epub_open(book("../noted.epub"), false);
+    OK(b && b->chapters.n >= 1);
+    Chapter *c = &b->chapters.d[0];
+    OK(!strncmp(c->paras.d[0], "Aside", 5));                 /* the title is not said twice */
+    OK(c->notes.n == 3 && c->pics.n == 1);                    /* the page number is no note, the dot no picture */
+    OK(!strcmp(c->notes.d[0].mark, "1") && !strcmp(c->notes.d[0].paras.d[0], "A short note, \x01" "briefly\x02."));
+    OK(!strcmp(c->notes.d[1].mark, "2") && !strncmp(c->notes.d[1].paras.d[0], "Though", 6));
+    OK(!strcmp(c->notes.d[2].mark, "3") && !strncmp(c->notes.d[2].paras.d[0], "And of all", 10));
+    for (int i = 0; i < c->paras.n; i++) OK(!strstr(c->paras.d[i], "A short note"));
+    OK(!strcmp(c->paras.d[c->pics.d[0].para] + 1, "The \x01Sperm\x02 Whale"));
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
+    Layout l;
+    layout_chapter(c, &st, &l);
+    int seen = 0;
+    for (int i = 0; i < l.pages.n; i++) {
+        Page pg = l.pages.d[i];
+        OK(pg.used + pg.foot <= (i ? st.lines : st.first_lines) * st.line_h);
+        for (int k = 0; k < pg.notes; k++) OK(l.notes.d[pg.note + k].shown >= 1);
+        seen += pg.notes;
+    }
+    OK(seen == 3);                                            /* each on the page of its mark */
+    layout_free(&l);
+    epub_free(b);
 }
 static void test_library(void) {
     char path[600];
@@ -309,9 +334,9 @@ static void test_focus(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 450);                                      /* pick up the second, Persuasion: new, */
-    ui_draw(u, c); OK(blank(c, 420, 600));                    /* so its title page first */
+    ui_draw(u, c); OK(blank(c, 600, 724));                    /* so its title page first */
     tap(u, c, 60, 30); ui_draw(u, c);                         /* put it down again */
-    tap(u, c, 268, 450); tap(u, c, 268, 684);                 /* and this time, open it */
+    tap(u, c, 268, 450); tap(u, c, 268, 455);                 /* and this time, open it */
     tap(u, c, 268, 30); tap(u, c, 60, 30);                    /* menu, library: it now comes first */
     ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);     /* hold the first: take it out */
     tap(u, c, 268, 506); tap(u, c, 268, 100);              /* out of focus, and past the goodbye */
@@ -517,7 +542,7 @@ static void test_ui(const char *assets) {
     u = ui_new(&cfg);
     ui_draw(u, &c);
     tap(u, &c, 268, 100);                                     /* open the first book */
-    tap(u, &c, 268, 684);                                     /* past its title page */
+    tap(u, &c, 268, 455);                                     /* past its title page */
     for (int i = 0; i < 80; i++) tap(u, &c, 400, 400);        /* past the last page */
     for (int i = 0; i < 80; i++) tap(u, &c, 50, 400);         /* and back past the first */
     ui_event(u, (Event){E_HOLD, 400, 800, 400, 800}); ui_draw(u, &c);
@@ -532,7 +557,7 @@ static void test_ui(const char *assets) {
     tap(u, &c, 60, 40); tap(u, &c, 268, 60);                  /* contents, back to the page */
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
-    tap(u, &c, 268, 100); tap(u, &c, 268, 684);                  /* another, past its title page if new */
+    tap(u, &c, 268, 100); tap(u, &c, 268, 455);                  /* another, past its title page if new */
     tap(u, &c, 268, 30); tap(u, &c, 440, 30);                     /* menu, device */
     hold(u, &c, 100, 250); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
     tap(u, &c, 450, 122); OK(air == 1);
@@ -561,6 +586,7 @@ int main(int argc, char **argv) {
     test_structure();
     test_hyphenation();
     test_layout();
+    test_notes();
     test_library();
     test_dictionary();
     test_search();
