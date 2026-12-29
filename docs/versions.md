@@ -73,5 +73,6 @@ The name is part of `VERSION`.
 | 0.53 | Austen | Device can fetch new versions over Wi-Fi |
 | 0.54 | Borges | A Wi-Fi screen, in place of airplane mode, and a tidier Device page |
 | 0.54.1 | Borges | The Update button can write over a file in use, and says which file failed |
+| 0.54.2 | Borges | The Mac app can update itself with no Kindle plugged in |
 
 Next: C.
