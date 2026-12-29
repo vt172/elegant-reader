@@ -1,9 +1,13 @@
 """The Kindle's storage, reached by path. MtpDevice uses libmtp; FolderDevice is a plain folder (tests)."""
 import contextlib
 import ctypes as C
+import http.client
 import os
 import shutil
+import socket
 import sys
+import time
+import urllib.parse
 
 ROOT = 0xFFFFFFFF
 
@@ -275,6 +279,102 @@ class FolderDevice(Base):
     def _mkdir(self, parent, name):
         path = os.path.join(parent["id"] if parent else self.top, name)
         os.mkdir(path)
+        return {"id": path, "name": name, "dir": True, "size": 0}
+
+
+SYNC_PORT = 8737
+
+
+def find_kindles(port=SYNC_PORT, wait=1.0):
+    """Ask the network who has its Sync screen open."""
+    found = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        targets = ["255.255.255.255"]
+        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))          # sends nothing: only asks which address we would use
+            targets.append(probe.getsockname()[0].rsplit(".", 1)[0] + ".255")
+        for target in targets:
+            with contextlib.suppress(OSError):
+                s.sendto(b"elegant-reader?", (target, port))
+        end = time.monotonic() + wait
+        while (left := end - time.monotonic()) > 0:
+            s.settimeout(left)
+            try:
+                data, (address, _) = s.recvfrom(64)
+            except OSError:
+                break
+            if data == b"elegant-reader" and address not in found:
+                found.append(address)
+    return found
+
+
+class WifiDevice(Base):
+    """The same storage, reached through the Kindle's Sync screen. An entry's id is its path."""
+    def __init__(self, host, code, port=SYNC_PORT):
+        self.host, self.code, self.port = host, code, port
+
+    def _ask(self, method, what, path=None, body=None, into=None, wait=30):
+        url = f"/{what}" + ("" if path is None else "?p=" + urllib.parse.quote(path))
+        link = http.client.HTTPConnection(self.host, self.port, timeout=wait)
+        try:
+            headers = {"X-Code": self.code}
+            if body is not None:
+                headers["Content-Length"] = str(os.fstat(body.fileno()).st_size)
+            link.request(method, url, body=body, headers=headers)
+            answer = link.getresponse()
+            if answer.status == 507:
+                raise DeviceError("The Kindle has no room for that.")
+            if answer.status != 200:
+                raise DeviceError(f"The Kindle refused ({answer.status}). Close Sync on it and open it again.")
+            if into:
+                with open(into, "wb") as f:
+                    shutil.copyfileobj(answer, f)
+                    if answer.length:
+                        raise DeviceError("The connection dropped part way. Try again.")
+                return None
+            return answer.read()
+        except (OSError, http.client.HTTPException):
+            raise DeviceError("The Kindle stopped answering. Is Sync still open on it?")
+        finally:
+            link.close()
+
+    def connect(self):
+        try:
+            self._free = int(self._ask("GET", "free", wait=3))
+            return True
+        except (DeviceError, ValueError):
+            return False
+
+    def close(self):
+        pass
+
+    def free(self):
+        return self._free
+
+    def _children(self, parent):
+        at = parent["id"] if parent else ""
+        out = []
+        for line in self._ask("GET", "list", at).decode("utf-8", "replace").splitlines():
+            kind, size, name = line.split("\t", 2)
+            out.append({"id": f"{at}/{name}" if at else name, "name": name, "dir": kind == "d", "size": int(size)})
+        return sorted(out, key=lambda e: e["name"])
+
+    def _get(self, e, local):
+        self._ask("GET", "get", e["id"], into=local, wait=120)
+
+    def _put(self, local, parent, name):
+        path = f"{parent['id']}/{name}" if parent else name
+        with open(local, "rb") as f:
+            self._ask("PUT", "put", path, body=f, wait=120)
+        return {"id": path, "name": name, "dir": False, "size": os.path.getsize(local)}
+
+    def _delete(self, e):
+        self._ask("POST", "delete", e["id"])
+
+    def _mkdir(self, parent, name):
+        path = f"{parent['id']}/{name}" if parent else name
+        self._ask("POST", "mkdir", path)
         return {"id": path, "name": name, "dir": True, "size": 0}
 
 

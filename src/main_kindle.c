@@ -221,6 +221,64 @@ static void update(Ui *u, Canvas *c, const Config *cfg) {
     ui_update_done(u, status == 0);
     present(u, c, R_PAGE);
 }
+/* The server behind the Sync screen: a program beside the reader, run only while the screen is open. */
+#define SYNC_PORT "8737"
+static struct { pid_t pid; int fd; size_t n; char buf[256]; } server = {0, -1, 0, ""};
+static void door(const char *what) {          /* the Kindle refuses incoming connections unless told */
+    char cmd[200];
+    for (int i = 0; i < 2; i++) {
+        snprintf(cmd, sizeof cmd, "iptables %s INPUT -p %s --dport " SYNC_PORT " -j ACCEPT 2>/dev/null", what, i ? "udp" : "tcp");
+        if (system(cmd)) {}
+    }
+}
+static void sync_stop(void) {
+    if (server.pid <= 0) return;
+    kill(server.pid, SIGTERM);
+    waitpid(server.pid, NULL, 0);
+    if (server.fd >= 0) close(server.fd);
+    server.pid = 0; server.fd = -1;
+    door("-D");
+    prop_set("com.lab126.powerd", "preventScreenSaver", 0);
+}
+static void sync_start(const Config *cfg) {
+    int out[2];
+    if (get_air() || pipe(out)) return;
+    if (!get_wifi()) set_wifi(1);
+    door("-I");
+    server.n = 0;
+    server.pid = fork();
+    if (!server.pid) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        dup2(out[1], 1);
+        close(out[0]); close(out[1]);
+        char bin[1200];
+        snprintf(bin, sizeof bin, "%s/../wifi-sync", cfg->asset_dir);
+        execl(bin, bin, "/mnt/us", SYNC_PORT, (char *)NULL);
+        printf("closed\n");
+        fflush(stdout);
+        _exit(127);
+    }
+    close(out[1]);
+    if (server.pid < 0) { close(out[0]); server.pid = 0; door("-D"); return; }
+    server.fd = out[0];
+    prop_set("com.lab126.powerd", "preventScreenSaver", 1);     /* asleep, it could not be reached */
+}
+static Refresh sync_read(Ui *u) {
+    Refresh r = R_NONE;
+    size_t at = server.n < sizeof server.buf - 1 ? server.n : 0;
+    ssize_t got = read(server.fd, server.buf + at, sizeof server.buf - 1 - at);
+    if (got <= 0) { close(server.fd); server.fd = -1; prop_set("com.lab126.powerd", "preventScreenSaver", 0); return r; }
+    server.n = at + (size_t)got;
+    server.buf[server.n] = 0;
+    for (char *nl; (nl = strchr(server.buf, '\n')); ) {
+        *nl = 0;
+        Refresh g = ui_sync_line(u, server.buf);
+        if (g > r) r = g;
+        server.n -= (size_t)(nl + 1 - server.buf);
+        memmove(server.buf, nl + 1, server.n + 1);
+    }
+    return r;
+}
 int main(int argc, char **argv) {
     if (argc != 4) { fprintf(stderr, "usage: %s ASSETS DATA BOOKS\n", argv[0]); return 2; }
     signal(SIGTERM, on_signal);
@@ -254,14 +312,19 @@ int main(int argc, char **argv) {
     fprintf(stderr, "touch range %d x %d\n", touch.max_x, touch.max_y);
     FILE *power = popen("lipc-wait-event -m com.lab126.powerd goingToScreenSaver,outOfScreenSaver 2>/dev/null", "r");
 
-    struct pollfd p[2] = {{touch.fd, POLLIN, 0}, {power ? fileno(power) : -1, POLLIN, 0}};
+    struct pollfd p[3] = {{touch.fd, POLLIN, 0}, {power ? fileno(power) : -1, POLLIN, 0}, {-1, POLLIN, 0}};
     int x = 0, y = 0, x0 = 0, y0 = 0, down = 0, started = 0, moved = 0;
     long t0 = 0, t_moved = 0, last_drag = 0;
     bool asleep = false;
     char pbuf[256];
     while (!stop && !ui_quit(u)) {
-        if (poll(p, 2, -1) < 0 && errno != EINTR) break;
+        if (ui_syncing(u) && !server.pid) sync_start(&cfg);
+        if (!ui_syncing(u)) sync_stop();
+        p[2].fd = server.fd;
+        p[2].revents = 0;
+        if (poll(p, 3, -1) < 0 && errno != EINTR) break;
         Refresh r = R_NONE;
+        if (server.fd >= 0 && (p[2].revents & (POLLIN | POLLHUP))) r = sync_read(u);
         if (p[1].revents & (POLLIN | POLLHUP)) {
             ssize_t n = read(p[1].fd, pbuf, sizeof pbuf - 1);
             if (n <= 0) p[1].fd = -1;
@@ -314,6 +377,7 @@ int main(int argc, char **argv) {
         else if (r != R_NONE) present(u, &c, r);
         if (ui_busy(u)) present(u, &c, ui_work(u));          /* the screen has said so; now do it */
     }
+    sync_stop();
     ioctl(touch.fd, EVIOCGRAB, 0);
     if (power) { if (system("killall lipc-wait-event >/dev/null 2>&1")) {} pclose(power); }
     int code = ui_restart(u) ? 75 : 0;

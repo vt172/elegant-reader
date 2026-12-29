@@ -10,7 +10,7 @@ cp kindle/extensions/elegant-reader/* "$OUT/"
 if grep -aq "Image support is disabled" build/elegant-reader; then
     echo "FBInk was built without IMAGE=1" >&2; exit 1
 fi
-cp build/elegant-reader "$OUT/"
+cp build/elegant-reader build/wifi-sync "$OUT/"
 cp VERSION "$OUT/"
 mkdir -p dist/documents && cp kindle/documents/elegant-reader.sh dist/documents/
 sed -i "s/^# Name: .*/# Name: Elegant Reader $(cat VERSION)/" dist/documents/elegant-reader.sh   # its name on the Kindle

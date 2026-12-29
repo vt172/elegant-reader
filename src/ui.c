@@ -13,14 +13,15 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_RADIO, A_DARK, A_PAGE_NEXT, A_RESUME,
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
     A_UPDATE, A_RESTART,
-    A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN
+    A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
+    A_SYNC, A_SYNC_DONE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -51,6 +52,9 @@ struct Ui {
     char pass[64];
     int work;                              /* 1: look round, 2: join */
     bool refused;
+    char sync_code[8], sync_address[40];
+    bool sync_met, sync_over;
+    bool stale;                            /* the computer changed the files: what we remember must not be written over them */
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
     Hits hits;
@@ -69,6 +73,7 @@ struct Ui {
     Entry entry;
     int dict_pages;
 };
+static void save(Ui *u) { if (!u->stale) lib_save(&u->lib); }
 
 /* ---------------- drawing helpers, in mockup units ---------------- */
 typedef enum { LEFT, CENTER, RIGHT } Align;
@@ -247,7 +252,7 @@ static void remember(Ui *u) {
         for (char *p = q; *p; p++) if (*p == '\t') *p = ' ';
         free(b->quote); b->quote = xstrdup(q);
     }
-    lib_save(&u->lib);
+    save(u);
 }
 /* Time spent on the page being left feeds the reading speed. */
 static void clock_page(Ui *u, bool count_words) {
@@ -623,6 +628,34 @@ static void draw_join(Ui *u) {
     btn(u, 426, 664, 90, 50, A_JOIN, 0);
 }
 
+bool ui_syncing(const Ui *u) { return u->screen == S_SYNC || (u->screen == S_SLEEP && u->back == S_SYNC); }
+Refresh ui_sync_line(Ui *u, const char *line) {
+    if (!strncmp(line, "code ", 5)) snprintf(u->sync_code, sizeof u->sync_code, "%.6s", line + 5);
+    else if (!strncmp(line, "address ", 8)) snprintf(u->sync_address, sizeof u->sync_address, "%.39s", line + 8);
+    else if (!strcmp(line, "connected")) u->sync_met = true;
+    else if (!strcmp(line, "changed")) u->stale = true;
+    else if (!strcmp(line, "closed")) u->sync_over = true;
+    return u->screen == S_SYNC ? R_PAGE : R_NONE;
+}
+static void draw_sync(Ui *u) {
+    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
+    btn(u, 30, 0, 140, 66, A_SYNC_DONE, 0);
+    T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Sync");
+    bool off = u->cfg.dev.airplane();
+    const char *says = off ? "Wi-Fi is off." : u->sync_over ? "Closed. Come back to open it again."
+        : u->sync_met ? "Your computer is here." : "Waiting for your computer.";
+    T(u, 60, 154, 416, F_ITALIC, 22, 30, LEFT, 0, says);
+    if (!off && !u->sync_over && *u->sync_code) {
+        T(u, 60, 260, 416, F_ITALIC, 22, 30, LEFT, 0, "If it asks, the code is");
+        T(u, 60, 300, 416, F_REGULAR, 58, 72, LEFT, .14f, u->sync_code);
+        char at[64];
+        snprintf(at, sizeof at, *u->sync_address ? "at %s" : "No network yet. Join one under Wi-Fi.", u->sync_address);
+        T(u, 60, 390, 416, F_ITALIC, 20, 26, LEFT, 0, at);
+    }
+    float w = T(u, 60, 620, 416, F_REGULAR, 30, 0, LEFT, 0, "Done");
+    box(u, 60, 660, w, 2, INK);
+    btn(u, 40, 600, 220, 80, A_SYNC_DONE, 0);
+}
 bool ui_update_wanted(Ui *u) {
     if (u->updating != 1) return false;
     u->updating = 2;
@@ -665,7 +698,8 @@ static void draw_device(Ui *u) {
     else snprintf(number, sizeof number, "%s", u->version);
     device_row(u, 366, "Dark mode", u->dark ? "on" : "off", A_DARK, !u->dark);
     device_row(u, 430, "Wi-Fi", d->airplane() ? "off" : "on", A_WIFI, 0);
-    device_row(u, 494, "Update", number, A_UPDATE, 0);
+    device_row(u, 494, "Sync", "over Wi-Fi", A_SYNC, 0);
+    device_row(u, 558, "Update", number, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
         char pct[40];
@@ -1462,6 +1496,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_UPDATE: draw_update(u); break;
     case S_WIFI: draw_wifi(u); break;
     case S_JOIN: draw_join(u); break;
+    case S_SYNC: draw_sync(u); break;
     case S_SLEEP: draw_sleep(u); break;
     }
     if (u->bar) draw_bar(u);
@@ -1516,7 +1551,7 @@ static Refresh act(Ui *u, Action a, int arg) {
         if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); lib_set_focus(&u->lib, titles, n - 1); }
         if (b->pages <= 0) b->pages = 1;                /* never opened: finished elsewhere */
         b->page = b->pages; b->finishes++; b->opened = time(NULL);
-        lib_save(&u->lib);
+        save(u);
         u->finished = true;
         return go(u, S_FAREWELL);
     }
@@ -1558,6 +1593,13 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_ERASE: { size_t n = strlen(u->pass); if (n) u->pass[n - 1] = 0; return R_FAST; }
     case A_LAYER: u->layer = arg; return R_PAGE;
     case A_JOIN: if (strlen(u->pass) < 8) return R_NONE; u->work = 2; return go(u, S_WIFI);
+    case A_SYNC:
+        save(u);                                  /* the computer reads what is on disk */
+        u->sync_code[0] = u->sync_address[0] = 0; u->sync_met = u->sync_over = false;
+        return go(u, S_SYNC);
+    case A_SYNC_DONE:
+        if (u->stale) { u->restart = u->quit = true; return R_NONE; }   /* start again, and see what it brought */
+        return go(u, S_DEVICE);
     case A_UPDATE: u->nupdate = 0; u->updating = 1; return go(u, S_UPDATE);
     case A_RESTART: u->restart = u->quit = true; return R_NONE;
     case A_BAR_HIDE: return R_PAGE;
@@ -1709,14 +1751,14 @@ Ui *ui_new(const Config *cfg) {
     st->end_lines = (int)(170 * u->s / st->line_h) + 1;
     lib_open(&u->lib, cfg->data_dir, cfg->asset_dir);
     lib_scan(&u->lib, cfg->books_dir);
-    lib_save(&u->lib);
+    save(u);
     return u;
 }
 bool ui_quit(const Ui *u) { return u->quit; }
 bool ui_dark(const Ui *u) { return u->dark; }
 void ui_free(Ui *u) {
     if (!u) return;
-    lib_save(&u->lib);
+    save(u);
     free(u->hits.d); free(u->hit_pages.d);
     epub_free(u->book);
     layout_free(&u->lay);

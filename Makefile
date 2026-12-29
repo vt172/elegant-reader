@@ -29,7 +29,11 @@ test: build/test_core
 build/libs-arm/lib.a: tools/build_libs.sh
 	DEPS=$(DEPS) sh tools/build_libs.sh build/libs-arm $(ARM)-gcc $(ARM)-g++ $(ARM)-ar -march=armv7-a -mfpu=neon
 
-kindle: build/elegant-reader
+kindle: build/elegant-reader build/wifi-sync
+build/wifi-sync: src/wifisync.c
+	@mkdir -p build
+	$(ARM)-gcc $(ARM_CFLAGS) $< -o $@ -static
+	$(ARM)-strip $@
 build/elegant-reader: $(CORE) src/main_kindle.c src/*.h $(FBINK)/Release/static/libfbink.a build/libs-arm/lib.a
 	$(ARM)-gcc $(ARM_CFLAGS) $(CORE) src/main_kindle.c -o $@ $(ARM_LIBS)
 	$(ARM)-strip $@
@@ -48,7 +52,7 @@ $(FBINK)/Release/static/libfbink.a:
 	touch $(FBINK)/libi2c.built
 	$(MAKE) -C $(FBINK) staticlib KINDLE=true MINIMAL=true DRAW=1 IMAGE=1 CROSS_TC=$(ARM) CC=$(ARM)-gcc AR=$(ARM)-gcc-ar RANLIB=$(ARM)-gcc-ranlib
 
-package: build/elegant-reader
+package: build/elegant-reader build/wifi-sync
 	sh tools/package.sh
 
 clean:

@@ -32,6 +32,7 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .sections .row,.sections .row:last-of-type{border-bottom:0}
 .sections .row[draggable=true]{cursor:grab}
 .sections .row.held{opacity:.3}
+.code{text-align:center}.code input{text-align:center;width:13em}
 .notice{font-style:italic;color:var(--soft);font-size:19px;padding:0 0 10px}
 .group{margin-bottom:22px}
 .row{border-top:1px solid var(--ink);padding:16px 0 18px}
@@ -154,6 +155,9 @@ function shown(title) {
 }
 const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
 const say = text => { message = text; footer(); };
+/* What to say of the link, by the way we are linked. */
+const hold = () => kindle && kindle.wifi ? 'Installing. Leave Sync open…' : 'Installing. Leave the cable in…';
+const handBack = () => kindle && kindle.wifi ? 'Press Done on the Kindle.' : 'Unplug the Kindle and open Elegant Reader.';
 let edited = false, focusEdited = false, away = false;                    // sections or type size changed, whatever happens to the books
 const pending = () => !!(staged.length || removed.size || edited);
 const changed = () => { edited = true; dirty = true; message = ''; render(); };
@@ -521,12 +525,22 @@ function reviewPage() {
   }), el('div', {}, button('write them into the books', applyTitles, 'text'), ' ', button('not now', close, 'quiet'))];
 }
 
+/* Once told over the cable, the code is never asked for; this is for a Kindle not yet plugged in. */
+function byWifi() {
+  const input = el('input', {inputMode: 'numeric', maxLength: 6, autocomplete: 'off', ariaLabel: 'The code on the Sync screen', placeholder: 'its code, then Return',
+    onkeydown: e => {
+      if (e.key !== 'Enter') return;
+      const code = e.target.value.trim(); e.target.blur();
+      working('Looking for it…', async () => { await api('/api/wifi', {code}); await arrive(); message = ''; findDoubles().catch(() => {}); check(); });
+    }});
+  return el('div', {className: 'code'}, input);
+}
 function render() {
   if (document.activeElement && document.activeElement.matches('#page input') && !open) { footer(); return; }
   $('tabs').replaceChildren(...['focus', 'books', 'sections', 'kindle'].map(name =>
     el('button', {textContent: name, className: tab === name ? 'on' : '', type: 'button',
       onclick: () => { tab = name; open = null; inside = null; filing = false; chosen.clear(); message = busy ? message : ''; document.activeElement.blur(); render(); }})));
-  const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle.'})]
+  const page = !kindle ? [el('div', {className: 'empty', textContent: 'Plug in your Kindle, or open Sync on it.'}), byWifi()]
     : tab === 'books' ? booksPage() : tab === 'focus' ? focusPage() : tab === 'sections' ? sectionsPage() : kindlePage();
   $('page').replaceChildren(...page.filter(Boolean));
   if (kindle && tab === 'books' && refit()) $('page').replaceChildren(...booksPage().filter(Boolean));
@@ -603,11 +617,11 @@ function saveToken(token) {
   working('Saving…', async () => { await api('/api/token', {token}); signin = false; message = 'Saved.'; });
 }
 function install(job) {
-  working('Installing. Leave the cable in…', async () => {
+  working(hold(), async () => {
     await job();
     const fresh = await api('/api/state');
     kindle = dirty ? {...kindle, installed: fresh.installed, reader: fresh.reader, backup: fresh.backup, free: fresh.free} : fresh;
-    message = 'Done. Unplug the Kindle and open Elegant Reader.';
+    message = 'Done. ' + handBack();
   });
 }
 /* One press: ask what is newest, then renew whatever is behind, the reader first
@@ -623,10 +637,10 @@ function renew() {
       return;
     }
     if (reader) {
-      say('Installing. Leave the cable in…');
+      say(hold());
       await api('/api/update', {});
       kindle = await api('/api/state');
-      message = 'Done. Unplug the Kindle and open Elegant Reader.';
+      message = 'Done. ' + handBack();
     }
     if (latest.app_behind) {
       say('Renewing the app…');
@@ -661,11 +675,11 @@ for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(ty
     Promise.all(entries.map(filesIn)).then(lists => addFiles(lists.flat()), () => say('That could not be read.'));
   }
 });
-$('send').onclick = () => working('Sending. Leave the cable in…', async () => {
+$('send').onclick = () => working(kindle.wifi ? 'Sending. Leave Sync open…' : 'Sending. Leave the cable in…', async () => {
   kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
     authors: kindle.authors, size: kindle.size, ...(focusEdited ? {focus: focused().map(b => b.title)} : {})});
   staged = []; removed = new Set(); dirty = false; edited = false; focusEdited = false; chosen.clear();
-  message = 'Sent. You can unplug the Kindle.';
+  message = kindle.wifi ? 'Sent. Press Done on the Kindle.' : 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);
   setTimeout(check);
 });

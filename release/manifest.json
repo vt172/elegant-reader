@@ -1,9 +1,9 @@
 {
- "version": "0.54.2 Borges",
- "notes": "The Mac app can update itself with no Kindle plugged in",
+ "version": "0.55 Calvino",
+ "notes": "Sync the app and the reader over Wi-Fi",
  "files": {
-  "documents/elegant-reader.sh": "2bdc9972362cbb3fb644d6b2950d75682ab9fd3b5dfa646a8d424a828bf149aa",
-  "extensions/elegant-reader/VERSION": "767e80d3f940d6942b42b4121b3a193d5a119471c0dc65517db0c5d5c2a38a50",
+  "documents/elegant-reader.sh": "dc885af78dc5ca05b7bee27858485e6e61eb36c980a5e02eedb10fd8a1ab6715",
+  "extensions/elegant-reader/VERSION": "2de2707ae4c01be7fb89a9d9c9f06a8ef98990fdc05b8424048d13c091e97c3f",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,21 +12,22 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "ec60d8f0751d0207ccd7ff3682fefa3dd20b05b84f1e09f35fbb4135e50b6567",
+  "extensions/elegant-reader/elegant-reader": "a69b21543c446b8150d40dd353d435bacb2d717e237b93b15436533be51abc4c",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "a49e2b0bb2499ccbc1ce07abbc885fe2291dab7d17ee7c1d93d5bbc5be2ee63f",
-  "extensions/elegant-reader/update.sh": "deb511a0d8f880a1a8f21e3098298b9589e522d3cb1203cb4a38c43fc8f2981c"
+  "extensions/elegant-reader/update.sh": "deb511a0d8f880a1a8f21e3098298b9589e522d3cb1203cb4a38c43fc8f2981c",
+  "extensions/elegant-reader/wifi-sync": "d8bf4c262e76f1d4915c693cd032eefdbd53577189e3d84667c1920aeea43b08"
  },
  "app": {
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "767e80d3f940d6942b42b4121b3a193d5a119471c0dc65517db0c5d5c2a38a50",
+  "VERSION": "2de2707ae4c01be7fb89a9d9c9f06a8ef98990fdc05b8424048d13c091e97c3f",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
-  "er_app.py": "cc377c113c6b627278f2e033d50a8c92a400adc7d9b7ca4a3a828bd03462bcf9",
+  "er_app.py": "cd424d6a697c88cb7c05a83867175e62d0426196eb62e7ec86d5ee5046f532c4",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
-  "er_mtp.py": "d7b87149d02a69e1bff1682b46942a01ac1926cbc4efc354b1ce9b6a544b9c66",
+  "er_mtp.py": "16590623153e1d19197c0633ea72b8495e58ee12f55d9c2b11e151164b61891a",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "bffe3cf85440df57b63bae6265536d1ff1da29df7fe1d7c70a9753236fb03656"
+  "index.html": "d9341b2c583bd716b3fb33490f13ca7931ca753af1edb44e9fe914c1c93114ca"
  }
 }

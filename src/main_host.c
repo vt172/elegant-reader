@@ -51,7 +51,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(cmd, "sleep")) ev.type = E_SLEEP;
         else if (!strcmp(cmd, "wake")) ev.type = E_WAKE;
         else { fprintf(stderr, "unknown command %s\n", cmd); return 2; }
+        bool was = ui_syncing(u);
         ui_event(u, ev);
+        if (ui_syncing(u) && !was) {              /* the simulator only pretends */
+            ui_sync_line(u, "code 482913");
+            ui_sync_line(u, "address 192.168.1.20");
+        }
         if (ui_busy(u)) ui_work(u);
         if (ui_update_wanted(u)) {                /* the simulator only pretends */
             ui_update_line(u, "Looking for a newer version.");

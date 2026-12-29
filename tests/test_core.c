@@ -390,6 +390,28 @@ static void test_wifi(const Config *cfg, Canvas *c) {
 }
 
 /* The author is one person, said the way a reader would say it. */
+/* Sync: the screen follows what its server says, and after a change it starts afresh without writing. */
+static void test_sync(const Config *cfg, Canvas *c) {
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);
+    OK(!ui_syncing(u));
+    tap(u, c, 100, 520); OK(ui_syncing(u));
+    ui_sync_line(u, "code 123456"); ui_sync_line(u, "connected"); ui_draw(u, c);
+    tap(u, c, 90, 640); OK(!ui_syncing(u) && !ui_quit(u));    /* nothing changed: back to Device */
+    ui_draw(u, c);
+    tap(u, c, 100, 520);
+    ui_sync_line(u, "changed"); ui_draw(u, c);
+    char path[1200];
+    snprintf(path, sizeof path, "%s/state.tsv", cfg->data_dir);
+    FILE *f = fopen(path, "a"); fputs("# from the computer\n", f); fclose(f);
+    tap(u, c, 90, 640); OK(ui_quit(u) && ui_restart(u));
+    ui_free(u);
+    char *now = read_file(path, NULL);
+    OK(now && strstr(now, "# from the computer"));
+    free(now);
+}
+
 static void test_main_author(void) {
     static const char *t[][3] = {
         {"Jane Austen", "Emma", "Jane Austen"},
@@ -426,6 +448,7 @@ static void test_ui(const char *assets) {
     remove(path);
     test_section_page(&cfg, &c);
     test_wifi(&cfg, &c);
+    test_sync(&cfg, &c);
     test_many_by_one(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);

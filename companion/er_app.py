@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import er_meta
-from er_mtp import DeviceError, open_device
+from er_mtp import DeviceError, open_device, SYNC_PORT, WifiDevice, find_kindles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.environ.get("ER_HOME") or os.path.expanduser("~/.elegant-reader")
@@ -174,6 +174,7 @@ def safe_name(name):
 class Companion:
     def __init__(self, device):
         self.device = device
+        self.cable = device            # self.device is this, or the Kindle over Wi-Fi
         self.lock = threading.Lock()
         self.answers = threading.Lock()   # the cache of catalogue answers, apart from the cable
         self.tmp = tempfile.mkdtemp(prefix="elegant-")
@@ -204,8 +205,54 @@ class Companion:
         return getattr(self.device, "batch", contextlib.nullcontext)()
 
     def _need_device(self):
-        if not self.device.connect():
-            raise DeviceError("No Kindle found. Plug it in, unlock it, and quit OpenMTP.")
+        if self.device is not self.cable and self.device.connect():
+            return
+        if self.cable.connect():
+            self.device = self.cable
+        elif not self._find_wifi():
+            raise DeviceError("No Kindle found. Plug it in, unlock it, and quit OpenMTP. Or open Sync on it.")
+
+    # ---- over Wi-Fi ----
+    def _find_wifi(self):
+        """The Kindle with its Sync screen open, if we have been told its code."""
+        known = self._load("wifi.json")
+        if not known.get("code"):
+            return False
+        port = int(os.environ.get("ER_SYNC_PORT") or SYNC_PORT)
+        last = [known["host"]] if known.get("host") else []
+        for hosts in (lambda: last, lambda: find_kindles(port)):      # where it was, then ask around
+            for host in hosts():
+                device = WifiDevice(host, known["code"], port)
+                if device.connect():
+                    self.device = device
+                    self._save("wifi.json", {**known, "host": host})
+                    return True
+        return False
+
+    def wifi(self, code="", host=""):
+        known = self._load("wifi.json")
+        if code:
+            if not re.fullmatch(r"\d{6}", code):
+                raise DeviceError("The code is the six digits on the Sync screen.")
+            known = {"code": code, "host": host or known.get("host", "")}
+            self._save("wifi.json", known)
+        if not known.get("code"):
+            return {"need_code": True}
+        if not self._find_wifi():
+            raise DeviceError("Not found. Open Sync on the Kindle, on the same Wi-Fi, and check the code.")
+        return {}
+
+    def _learn_code(self):
+        """Over the cable the two agree on a code, so that Wi-Fi never has to ask for one."""
+        if self.device is not self.cable or not self.device.entry(f"{APP}/wifi-sync"):
+            return
+        code = self._text(f"{DATA}/sync-code.txt").strip()
+        if not re.fullmatch(r"\d{6}", code):
+            code = f"{secrets.randbelow(10 ** 6):06d}"
+            self._put_text(f"{DATA}/sync-code.txt", code)
+        known = self._load("wifi.json")
+        if known.get("code") != code:
+            self._save("wifi.json", {**known, "code": code})
 
     def _text(self, path):
         local = os.path.join(self.tmp, "text")
@@ -240,6 +287,7 @@ class Companion:
             return self._state()
 
     def _state(self):
+        self._learn_code()
         cache, books, present = self._load("books.json"), [], {}
         reading = self._reading()
         for path, e in self._books():
@@ -263,6 +311,7 @@ class Companion:
                 "app": self.app_version(),
                 "reader": bool(self.device.entry(f"{APP}/elegant-reader")),
                 "free": self.device.free(),
+                "wifi": self.device is not self.cable,
                 "backup": os.path.exists(os.path.join(HOME, "backup", "elegant-reader"))}
         self._save("shelf.json", shelf)         # what to show while the Kindle is away
         return shelf
@@ -793,6 +842,8 @@ def make_server(companion, key, port=0):
                         out = companion.update_app()
                     elif route == ("POST", "/api/update-zip"):
                         out = companion.update_zip(body)
+                    elif route == ("POST", "/api/wifi"):
+                        out = companion.wifi(**json.loads(body))
                     elif route == ("POST", "/api/rollback"):
                         out = companion.rollback()
                     elif route == ("POST", "/api/token"):

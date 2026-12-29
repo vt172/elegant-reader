@@ -430,6 +430,77 @@ class Mtp(Folder):
         return er_mtp.MtpDevice()
 
 
+class TestWifiSync(unittest.TestCase):
+    """The app against the Kindle's own server, built for this computer and run over a folder."""
+    PORT = 18737
+
+    @classmethod
+    def setUpClass(cls):
+        src = os.path.join(os.path.dirname(__file__), "../../src/wifisync.c")
+        cls.bin = os.path.join(TMP, "wifi-sync")
+        subprocess.run(["cc", "-O1", "-Wall", "-o", cls.bin, src], check=True, capture_output=True)
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(dir=TMP)
+        for path, data in (("documents/old.epub", epub("Emma", "Jane Austen")), ("system/secret", b"no"),
+                           ("extensions/elegant-reader/VERSION", b"1.0\n"), ("extensions/elegant-reader/elegant-reader", b"r")):
+            os.makedirs(os.path.dirname(f"{self.root}/{path}"), exist_ok=True)
+            with open(f"{self.root}/{path}", "wb") as f:
+                f.write(data)
+        self.server = subprocess.Popen([self.bin, self.root, str(self.PORT), "60"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (self.server.kill(), self.server.wait(), self.server.stdout.close()))
+        first = self.server.stdout.readline()
+        self.assertTrue(first.startswith("code "), first)
+        self.code = first.split()[1]
+        self.device = er_mtp.WifiDevice("127.0.0.1", self.code, self.PORT)
+
+    def test_reads_writes_and_deletes_like_the_cable(self):
+        self.assertTrue(self.device.connect())
+        self.assertGreater(self.device.free(), 0)
+        self.assertEqual([e["name"] for e in self.device.listdir("")], ["documents", "elegant-reader", "extensions"])
+        local = os.path.join(TMP, "wifi-local")
+        with open(local, "wb") as f:
+            f.write(b"x" * 200000)
+        self.device.write(local, "documents/New Folder/A book & more.epub")
+        self.device.write(local, "documents/New Folder/A book & more.epub")
+        self.assertTrue(self.device.read("documents/New Folder/A book & more.epub", local + "2"))
+        self.assertEqual(os.path.getsize(local + "2"), 200000)
+        self.device.remove("documents/New Folder/A book & more.epub")
+        self.assertEqual(self.device.listdir("documents/New Folder"), [])
+        lines = []
+        while "changed" not in lines:
+            lines.append(self.server.stdout.readline().strip())
+        self.assertIn("connected", lines)
+
+    def test_goes_nowhere_else_and_needs_the_code(self):
+        self.assertFalse(er_mtp.WifiDevice("127.0.0.1", "000000" if self.code != "000000" else "111111", self.PORT).connect())
+        for bad in ("system/secret", "documents/../system/secret", "extensions/other", "documents//x"):
+            with self.assertRaises(er_mtp.DeviceError):
+                self.device._ask("GET", "get", bad)
+        for top in ("documents", "elegant-reader", "extensions/elegant-reader"):
+            with self.assertRaises(er_mtp.DeviceError):
+                self.device._ask("POST", "delete", top)
+        self.assertTrue(os.path.exists(f"{self.root}/documents/old.epub"))
+
+    def test_it_closes_after_ten_wrong_codes(self):
+        wrong = er_mtp.WifiDevice("127.0.0.1", "abcdef", self.PORT)
+        for _ in range(10):
+            wrong.connect()
+        self.assertEqual(self.server.wait(timeout=5), 0)
+
+    def test_the_app_uses_it_when_there_is_no_cable(self):
+        home, was = tempfile.mkdtemp(dir=TMP), er_app.HOME
+        er_app.HOME = home
+        os.environ["ER_SYNC_PORT"] = str(self.PORT)
+        self.addCleanup(lambda: (setattr(er_app, "HOME", was), os.environ.pop("ER_SYNC_PORT")))
+        app = er_app.Companion(er_mtp.FolderDevice(f"{self.root}/not-plugged-in"))
+        self.assertEqual(app.wifi(), {"need_code": True})
+        app.wifi(self.code, "127.0.0.1")
+        shelf = app.state()
+        self.assertTrue(shelf["wifi"])
+        self.assertEqual([b["title"] for b in shelf["books"]], ["Emma"])
+
+
 class TestKindleUpdater(unittest.TestCase):
     """kindle/extensions/elegant-reader/update.sh, against a release on disk."""
     APP = "extensions/elegant-reader"
