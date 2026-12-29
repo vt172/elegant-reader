@@ -57,8 +57,9 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
   "Find a title" for large libraries; while a place is free the focus page offers "add another".
   With no books at all, the page says how they arrive.
 - **Holding a book:** "I have finished it" or take it out of focus, each with a short goodbye.
-- **Device:** Back at the top left; brightness first; dark mode as "on / off"; Wi-Fi (off is airplane mode) on its own screen;
-  battery and version quietly at the foot.
+- **Device:** Back at the top left and no title. Four rows, each saying where it stands: Dark mode, Wi-Fi (off is
+  airplane mode), Sync, Update (with the version). Tap Wi-Fi or Sync to switch it, hold it for its own screen.
+  Battery quietly under the rows; brightness at the foot, where the thumb is.
   The light changes while you drag; the knob redraws when you lift your finger.
 - **Dictionary:** hold a word to open a page for it, split into pages if long.
 - **Chapter end:** ornament, your time for this chapter, estimate for the next.
