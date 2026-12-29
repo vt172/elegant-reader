@@ -57,6 +57,7 @@ struct Ui {
     char sync_code[8], sync_address[40];
     bool sync_met, sync_over;
     bool contents_find;                    /* Contents has yet to turn to the right page */
+    bool arrived;                          /* we have just started again to take in what the computer brought */
     bool stale, settled;                   /* the computer changed the files; settled: and has finished */
     bool sync_on, air;                     /* sync stays open while reading; air: Wi-Fi is off */
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
@@ -732,8 +733,8 @@ Refresh ui_sync_line(Ui *u, const char *line) {
         u->sync_met = true;
     } else if (!strcmp(line, "changed")) { u->stale = true; u->settled = false; }
     else if (!strcmp(line, "settled") && u->stale) {
-        u->settled = u->screen != S_SYNC;          /* on its own screen, Done does it */
-        if (u->screen == S_HOME || u->screen == S_ALL) begin_again(u);
+        u->settled = true;                          /* a book is never interrupted: it waits for the library */
+        if (u->screen == S_SYNC || u->screen == S_HOME || u->screen == S_ALL) begin_again(u);
     } else if (!strcmp(line, "closed")) u->sync_over = true;
     return u->screen == S_SYNC ? R_PAGE : R_NONE;
 }
@@ -742,6 +743,7 @@ static void draw_sync(Ui *u) {
     T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Sync");
     bool off = u->air;
     const char *says = off ? "Wi-Fi is off." : u->sync_over ? "Closed. Come back to open it again."
+        : u->arrived && !u->sync_met ? "What your computer brought is in."
         : u->sync_on ? "On. Your computer may come in at any time."
         : u->sync_met ? "Your computer is here." : "Waiting for your computer.";
     T(u, 60, 154, 416, F_ITALIC, 22, 30, LEFT, 0, says);
@@ -1602,7 +1604,15 @@ void ui_draw(Ui *u, Canvas *c) {
     if (u->bar) draw_bar(u);
 }
 /* What the computer brought is read by starting again, at a moment that interrupts nothing. */
-static void begin_again(Ui *u) { u->restart = u->quit = true; }
+static void begin_again(Ui *u) {
+    if (u->screen == S_SYNC) {                    /* come back here, so the computer can carry on */
+        char path[1200];
+        snprintf(path, sizeof path, "%s/sync-again", u->cfg.data_dir);
+        FILE *f = fopen(path, "w");
+        if (f) fclose(f);
+    }
+    u->restart = u->quit = true;
+}
 static Refresh go(Ui *u, Screen s) {
     if (s == S_HOME) u->choosing = false;
     if (s == S_HOME && u->settled) begin_again(u);
@@ -1875,8 +1885,11 @@ Ui *ui_new(const Config *cfg) {
     snprintf(path, sizeof path, "%s/sync-on", cfg->data_dir);
     u->sync_on = !access(path, F_OK);
     u->air = cfg->dev.airplane() != 0;
+    snprintf(path, sizeof path, "%s/sync-again", cfg->data_dir);
+    bool again = !remove(path);
     lib_scan(&u->lib, cfg->books_dir);
     save(u);
+    if (again) { u->screen = S_SYNC; u->arrived = true; }
     return u;
 }
 bool ui_quit(const Ui *u) { return u->quit; }

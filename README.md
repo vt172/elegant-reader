@@ -31,7 +31,7 @@ To publish an update: raise `VERSION`, `make package`, `sh tools/release.sh "wha
 
 Without the cable, with the Kindle on the same Wi-Fi as the Mac: on Device, hold **Sync** to open its screen,
 or tap it to leave it on while you read (new books appear once you are back in the library; it pauses while the
-Kindle sleeps). The app finds the Kindle and works as it does over the cable. The connection is not encrypted,
+Kindle sleeps. With the Sync screen open they appear by themselves, a few seconds after the Mac has finished). The app finds the Kindle and works as it does over the cable. The connection is not encrypted,
 so use it on a network you trust.
 
 ## Customising by hand

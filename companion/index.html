@@ -159,7 +159,7 @@ const count = (n, thing) => words(n) + ' ' + thing + (n === 1 ? '' : 's');
 const say = text => { message = text; footer(); };
 /* What to say of the link, by the way we are linked. */
 const hold = () => kindle && kindle.wifi ? 'Installing. Leave Sync open…' : 'Installing. Leave the cable in…';
-const handBack = () => kindle && kindle.wifi ? 'Press Done on the Kindle.' : 'Unplug the Kindle and open Elegant Reader.';
+const handBack = () => kindle && kindle.wifi ? 'Your Kindle takes it in by itself.' : 'Unplug the Kindle and open Elegant Reader.';
 let edited = false, focusEdited = false, away = false;                    // sections or type size changed, whatever happens to the books
 const pending = () => !!(staged.length || removed.size || edited);
 const changed = () => { edited = true; dirty = true; message = ''; render(); };
@@ -710,7 +710,7 @@ $('send').onclick = () => meanwhile(kindle.wifi ? 'Sending. Leave Sync open…' 
   staged = staged.filter(s => !going.some(g => g.token === s.token));
   for (const path of outs) removed.delete(path);
   kindle = fresh; dirty = pending(); chosen.clear();
-  message = dirty ? 'Sent. More is waiting.' : kindle.wifi ? 'Sent. Press Done on the Kindle.' : 'Sent. You can unplug the Kindle.';
+  message = dirty ? 'Sent. More is waiting.' : kindle.wifi ? 'Sent. Your Kindle takes it in by itself.' : 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);
   setTimeout(check);
 });

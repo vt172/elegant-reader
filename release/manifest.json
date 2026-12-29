@@ -1,9 +1,9 @@
 {
- "version": "0.58.3 Faulkner",
- "notes": "Authors are listed with their number of books",
+ "version": "0.58.4 Faulkner",
+ "notes": "The Kindle takes in what the computer sends without pressing Done",
  "files": {
-  "documents/elegant-reader.sh": "4b688a209e454a0b59efee91cd351e09e6c87af894393f38a73b92bad4320805",
-  "extensions/elegant-reader/VERSION": "bb02c0c8a3012e9b7f735b0f32c8e4131ea0c6ca8830711eb1fe9102bdaf07f1",
+  "documents/elegant-reader.sh": "e443a07be21254e4b3bfe255867e33263cebd190de3eea45cf26a7178cc8ab37",
+  "extensions/elegant-reader/VERSION": "01fccd34277556c1ecacdafff9d10fd1834514bb52acac80a35cfd7bf424a298",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "8aba6162550c53c8d9a7fd55ef386ec66e49f425c22783abaeeab3a47ee75b77",
+  "extensions/elegant-reader/elegant-reader": "b13113c1f676f278d1828673765e301087a15447233f0348d36f45b5cb556f62",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "a49e2b0bb2499ccbc1ce07abbc885fe2291dab7d17ee7c1d93d5bbc5be2ee63f",
   "extensions/elegant-reader/update.sh": "389ea0167248ac2ef70debc5ca220edf8f76def5dc8bd8879ff7d2e56d36a212",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "bb02c0c8a3012e9b7f735b0f32c8e4131ea0c6ca8830711eb1fe9102bdaf07f1",
+  "VERSION": "01fccd34277556c1ecacdafff9d10fd1834514bb52acac80a35cfd7bf424a298",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "95150a73f932c005a02ecf5565aa1a397b18b3fca71d651bcf968edc9c72cc96",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
   "er_mtp.py": "dab40be76ef4f0fd669692a38716b05cd9b0b83968bca6c1602748f7075b0439",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "f7267fd9fff2ab3885dcd5edafdc2ea5b9d5a0e18964418b4a287c7f9535e7ff"
+  "index.html": "5491ec9dc65c3b7dd3097d37bae8edcb716c0782a311a922aa28d9e81e9e04b8"
  }
 }

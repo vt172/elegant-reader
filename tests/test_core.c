@@ -424,6 +424,17 @@ static void test_sync(const Config *cfg, Canvas *c) {
     tap(u, c, 268, 684); OK(ui_quit(u) && ui_restart(u));
     ui_free(u);
     OK(!access(path, F_OK));                                  /* left for the next start to read */
+    /* finished on its own screen: taken in by itself, and back to that screen */
+    u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);
+    hold(u, c, 100, 322);
+    ui_sync_line(u, "connected"); ui_sync_line(u, "changed"); OK(!ui_quit(u));
+    ui_sync_line(u, "settled"); OK(ui_quit(u) && ui_restart(u));
+    ui_free(u);
+    u = ui_new(cfg);
+    OK(ui_syncing(u) && ui_sync_screen(u));
+    ui_free(u);
     /* tapped, the row switches sync on; it then runs from anywhere and never interrupts a book */
     u = ui_new(cfg);
     ui_draw(u, c);
