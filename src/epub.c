@@ -1,3 +1,4 @@
+#define _GNU_SOURCE            /* strcasestr */
 /* EPUB reading. Publisher styling is ignored on purpose: the typography is ours. */
 #include "epub.h"
 #include "zip.h"

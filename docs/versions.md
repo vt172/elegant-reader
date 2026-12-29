@@ -100,5 +100,6 @@ The name is part of `VERSION`.
 | 0.60.2 | Hugo | Holding a word opens its entry faster |
 | 0.60.3 | Hugo | Books you have started open without waiting for every page to be counted |
 | 0.60.4 | Hugo | Opens at a book's first beginning; a GPL licence |
+| 0.60.5 | Hugo | The interface code split into clear parts; nothing changes on screen |
 
 Next: I.

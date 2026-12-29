@@ -112,3 +112,10 @@ themes other than dark mode.
 
 ## Done means
 Page turns feel quicker than KOReader, and the screens match the mockup.
+
+## Where things are
+
+`src/`: `zip`, `epub`, `layout` turn a book into pages; `text`, `gfx`, `image`, `hyph` put them on screen;
+`library`, `counts`, `search`, `dict` remember and find. The interface is `ui*.c`: `ui.c` takes events,
+`ui_draw.c` is the toolkit, and `ui_book`, `ui_read`, `ui_words`, `ui_library`, `ui_device` each own
+their screens. `main_kindle`, `main_host` and `main_web` are the three ways in.
