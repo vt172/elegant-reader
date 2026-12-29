@@ -446,9 +446,9 @@ class TestKindleUpdater(unittest.TestCase):
                        "app": {"a.py": "0" * 64}}, f, indent=1)
         return top
 
-    def run_it(self, root, release):
+    def run_it(self, root, release, env={}):
         script = os.path.join(os.path.dirname(__file__), "../../kindle/extensions/elegant-reader/update.sh")
-        return subprocess.run(["sh", script, root], env={**os.environ, "BASE": f"file://{release}"},
+        return subprocess.run(["sh", script, root], env={**os.environ, "BASE": f"file://{release}", **env},
                               capture_output=True, text=True)
 
     def kindle(self):
@@ -471,6 +471,29 @@ class TestKindleUpdater(unittest.TestCase):
         self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader.old"), "old")
         self.assertTrue(os.path.exists(f"{root}/{self.APP}/trial"))
         self.assertEqual(self.run_it(root, release).returncode, 2)
+
+    def stubborn(self, rule):
+        """An mv that refuses as a Kindle's storage might: rule is a shell test on the destination, $d."""
+        d = tempfile.mkdtemp(dir=TMP)
+        with open(f"{d}/mv", "w") as f:
+            f.write(f'#!/bin/sh\nfor d; do :; done\nif {rule}; then echo "mv: cannot move: Device or resource busy" >&2; exit 1; fi\nexec /bin/mv "$@"\n')
+        os.chmod(f"{d}/mv", 0o755)
+        return {"PATH": f"{d}:{os.environ['PATH']}"}
+
+    def test_a_file_that_cannot_be_written_over_is_moved_aside_first(self):
+        root, release = self.kindle(), self.release({f"{self.APP}/elegant-reader": b"new"})
+        done = self.run_it(root, release, self.stubborn('[ -e "$d" ]'))
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader"), "new")
+        self.assertFalse(os.path.exists(f"{root}/{self.APP}/elegant-reader.was"))
+
+    def test_when_it_truly_cannot_write_it_says_which_and_why(self):
+        root, release = self.kindle(), self.release({f"{self.APP}/elegant-reader": b"new"})
+        done = self.run_it(root, release, self.stubborn('[ "${d##*/}" = elegant-reader ]'))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("Could not write elegant-reader.", done.stdout)
+        self.assertIn("busy", self.read(f"{root}/elegant-reader/update-log.txt"))
+        self.assertFalse(os.path.exists(f"{root}/{self.APP}/trial"))
 
     def test_a_damaged_or_straying_release_changes_nothing(self):
         damaged = self.release({f"{self.APP}/elegant-reader": b"new"})

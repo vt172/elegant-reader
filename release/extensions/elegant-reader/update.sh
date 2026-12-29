@@ -10,10 +10,20 @@ REPO=vt172/elegant-reader
 fail() { echo "$1"; rm -rf "$STAGE"; exit 1; }
 get() { curl -fsSL --connect-timeout 20 --max-time 300 -o "$2" "$1"; }
 sum_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+LOG=$ROOT/elegant-reader/update-log.txt
+# The Kindle's storage may refuse to write over a file in use: move the old one aside and try again.
+put() {
+    mv -f "$1" "$2" 2>>"$LOG" && return 0
+    mv -f "$2" "$2.was" 2>>"$LOG" || return 1
+    mv -f "$1" "$2" 2>>"$LOG" && { rm -f "$2.was" 2>>"$LOG"; return 0; }
+    mv -f "$2.was" "$2" 2>>"$LOG"
+    return 1
+}
 
 command -v curl >/dev/null 2>&1 || fail "This Kindle cannot download."
 rm -rf "$STAGE"
 mkdir -p "$STAGE" || fail "There is no room to work in."
+: >"$LOG"
 echo "Looking for a newer version."
 
 # name the release by its commit: the file host serves stale copies of "main" for minutes
@@ -63,7 +73,7 @@ grep -v '/VERSION$' "$STAGE/changed" >"$STAGE/order"
 grep '/VERSION$' "$STAGE/changed" >>"$STAGE/order"
 while read -r path; do
     mkdir -p "$ROOT/$(dirname "$path")"
-    mv -f "$STAGE/$path" "$ROOT/$path" || fail "It could not be written."
+    put "$STAGE/$path" "$ROOT/$path" || { rm -f "$APP/trial"; fail "Could not write ${path##*/}."; }
 done <"$STAGE/order"
 rm -rf "$STAGE"
 echo "$version is ready."

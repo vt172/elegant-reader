@@ -72,5 +72,6 @@ The name is part of `VERSION`.
 | 0.52.2 | Zola | Every title in a list is one size, wrapping if long; the app centres each focus line with its details |
 | 0.53 | Austen | Device can fetch new versions over Wi-Fi |
 | 0.54 | Borges | A Wi-Fi screen, in place of airplane mode, and a tidier Device page |
+| 0.54.1 | Borges | The Update button can write over a file in use, and says which file failed |
 
 Next: C.
