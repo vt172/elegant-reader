@@ -74,6 +74,7 @@ struct Ui {
     int lay_chapter, page;                 /* page within the chapter */
     VEC(int) chapter_pages;                /* -1: not yet counted */
     int uncounted;
+    CountsKey key;                         /* the open book's, as it was read */
     time_t page_shown;
     double chapter_seconds;
     /* dictionary */
@@ -195,15 +196,11 @@ static void split_title(const char *title, char *num, size_t nn, const char **re
     while (*q == ' ') q++;
     *rest = q;
 }
-static CountsKey counts_key(const Ui *u) {
-    return (CountsKey){u->cfg.data_dir, u->lib.books.d[u->cur].path, u->version, &u->style};
-}
 static void counted(Ui *u, int chapter, int pages) {
     if (u->chapter_pages.d[chapter] >= 0) return;
     u->chapter_pages.d[chapter] = pages;
     if (--u->uncounted) return;
-    CountsKey k = counts_key(u);
-    counts_save(&k, u->chapter_pages.d, u->chapter_pages.n);
+    counts_save(&u->key, u->chapter_pages.d, u->chapter_pages.n);
 }
 static void load_layout(Ui *u, int chapter) {
     if (u->lay_chapter == chapter) return;
@@ -321,7 +318,9 @@ static bool open_book(Ui *u, int index) {
     if (u->cur != index || !u->book) {
         struct timespec from, read;
         clock_gettime(CLOCK_MONOTONIC, &from);
-        Book *bk = epub_open(u->lib.books.d[index].path, false);
+        CountsKey key = {u->cfg.data_dir, u->lib.books.d[index].path, u->version, &u->style, 0, 0};
+        bool stamped = counts_stamp(&key);
+        Book *bk = epub_open(key.book_path, false);
         if (!bk || !bk->chapters.n) { epub_free(bk); return false; }
         long reading = ms_since(&from);
         clock_gettime(CLOCK_MONOTONIC, &read);
@@ -330,9 +329,9 @@ static bool open_book(Ui *u, int index) {
         u->chapter_pages.n = 0;
         for (int i = 0; i < bk->chapters.n; i++) PUSH(u->chapter_pages, -1);
         u->uncounted = bk->chapters.n;
-        CountsKey k = counts_key(u);
+        u->key = key;
         int *saved = xrealloc(NULL, (size_t)bk->chapters.n * sizeof *saved);
-        if (counts_load(&k, saved, bk->chapters.n)) {
+        if (stamped && counts_load(&u->key, saved, bk->chapters.n)) {
             memcpy(u->chapter_pages.d, saved, (size_t)bk->chapters.n * sizeof *saved);
             u->uncounted = 0;
         }
@@ -1097,7 +1096,11 @@ static void draw_home(Ui *u) {
         for (int i = 0; i < k; i++) T(u, 60, 232 + i * 36, 416, F_ITALIC, 23, 36, CENTER, 0, lines[i]);
         char s[200];
         if (focus) snprintf(s, sizeof s, "%s", fit(u, F_ITALIC, 22, 0, lib_line(&u->lib, b, now), 490));
-        else snprintf(s, sizeof s, "where you left off, page %d", b->page);
+        else {
+            char at[40];
+            lib_place(b, ", ", at, sizeof at);
+            snprintf(s, sizeof s, "where you left off%s", at);
+        }
         T(u, 0, 248 + k * 36 > 336 ? 248 + k * 36 : 336, 536, F_ITALIC, 22, 0, CENTER, 0, s);
     } else T(u, 60, 268, 416, F_ITALIC, 23, 36, CENTER, 0, lib_line(&u->lib, b, now));
     btn(u, 0, 60, 536, 320, A_OPEN, book_index(u, b));
@@ -1566,8 +1569,9 @@ static void draw_sleep(Ui *u) {
         float lh = size * 1.26f, y = 330 - k * lh / 2;
         for (int i = 0; i < k; i++) T(u, 56, y + i * lh, 424, F_ITALIC, size, lh, CENTER, 0, lines[i]);
         box(u, 208, 500, 120, 1, INK);
-        char s[320], caps[320];
-        snprintf(s, sizeof s, "%s \xC2\xB7 page %d", lib_shown(b->title), b->page);
+        char s[320], caps[320], at[40];
+        lib_place(b, " \xC2\xB7 ", at, sizeof at);
+        snprintf(s, sizeof s, "%s%s", lib_shown(b->title), at);
         upper(caps, sizeof caps, s);
         char two[3][200];
         int tn = title_lines(u, caps, F_REGULAR, 19, 380, two, 3);    /* 380, plus the letter spacing */
@@ -1677,6 +1681,7 @@ static Refresh act(Ui *u, Action a, int arg) {
     }
     case A_FINISH: {
         LBook *b = &u->lib.books.d[u->pick];
+        if (u->pick == u->cur) finish_count(u);        /* or the end of the count would write over the mark */
         const char *titles[5];
         int n = focused(u, titles), at = in_focus(titles, n, b->title);
         if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); lib_set_focus(&u->lib, titles, n - 1); }
