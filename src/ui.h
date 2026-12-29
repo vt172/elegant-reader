@@ -28,6 +28,8 @@ void ui_update_done(Ui *u, bool installed);
 bool ui_restart(const Ui *u);                                /* quitting to start the new version */
 bool ui_busy(const Ui *u);                                   /* something slow to do, once the screen says so */
 Refresh ui_work(Ui *u);
+bool ui_counting(const Ui *u);                               /* chapters are still to be counted */
+void ui_count_step(Ui *u);                                   /* counts one; draws nothing */
 int wifi_parse(const char *text, Network *out, int max);     /* what the Kindle says of the networks around */
 bool ui_quit(const Ui *u);
 bool ui_dark(const Ui *u);

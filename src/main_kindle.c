@@ -340,7 +340,8 @@ int main(int argc, char **argv) {
         stay_awake(server.fd >= 0 && ui_sync_screen(u));
         p[2].fd = server.fd;
         p[2].revents = 0;
-        if (poll(p, 3, -1) < 0 && errno != EINTR) break;
+        int ready = poll(p, 3, ui_counting(u) && !asleep ? 0 : -1);    /* idle time counts pages */
+        if (ready < 0 && errno != EINTR) break;
         Refresh r = R_NONE;
         if (server.fd >= 0 && (p[2].revents & (POLLIN | POLLHUP))) r = sync_read(u);
         if (p[1].revents & (POLLIN | POLLHUP)) {
@@ -394,6 +395,7 @@ int main(int argc, char **argv) {
         if (ui_update_wanted(u)) update(u, &c, &cfg);
         else if (r != R_NONE) present(u, &c, r);
         if (ui_busy(u)) present(u, &c, ui_work(u));          /* the screen has said so; now do it */
+        if (!ready && !asleep) ui_count_step(u);
     }
     sync_stop();
     stay_awake(false);

@@ -58,6 +58,7 @@ int main(int argc, char **argv) {
             ui_sync_line(u, "address 192.168.1.20");
         }
         if (ui_busy(u)) ui_work(u);
+        while (ui_counting(u)) ui_count_step(u);
         if (ui_update_wanted(u)) {                /* the simulator only pretends */
             ui_update_line(u, "Looking for a newer version.");
             ui_update_line(u, "Fetching the next one.");

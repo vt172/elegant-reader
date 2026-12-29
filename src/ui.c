@@ -71,7 +71,8 @@ struct Ui {
     Style style;
     Layout lay;
     int lay_chapter, page;                 /* page within the chapter */
-    VEC(int) chapter_pages;
+    VEC(int) chapter_pages;                /* -1: not yet counted */
+    int uncounted;
     time_t page_shown;
     double chapter_seconds;
     /* dictionary */
@@ -193,11 +194,17 @@ static void split_title(const char *title, char *num, size_t nn, const char **re
     while (*q == ' ') q++;
     *rest = q;
 }
+static void counted(Ui *u, int chapter, int pages) {
+    if (u->chapter_pages.d[chapter] >= 0) return;
+    u->chapter_pages.d[chapter] = pages;
+    u->uncounted--;
+}
 static void load_layout(Ui *u, int chapter) {
     if (u->lay_chapter == chapter) return;
     layout_free(&u->lay);
     layout_chapter(&u->book->chapters.d[chapter], &u->style, &u->lay);
     u->lay_chapter = chapter;
+    counted(u, chapter, u->lay.pages.n);
 }
 static int total_pages(Ui *u) {
     int n = 0;
@@ -263,9 +270,11 @@ static void remember(Ui *u) {
         Run r = u->lay.runs.d[u->lay.lines.d[pg.first].first];
         b->para = r.para; b->off = r.start;
     } else { b->para = u->book->chapters.d[u->lay_chapter].paras.n; b->off = 0; }
-    int was = b->page, total = total_pages(u);
-    b->page = global_page(u); b->pages = total;
-    if (b->page >= total && was < total) b->finishes++;
+    if (!u->uncounted) {                  /* until then, what was known stands */
+        int was = b->page, total = total_pages(u);
+        b->page = global_page(u); b->pages = total;
+        if (b->page >= total && was < total) b->finishes++;
+    }
     b->opened = time(NULL);
     if (pg.count) {
         char q[256];
@@ -290,6 +299,18 @@ static long ms_since(const struct timespec *t) {
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (now.tv_sec - t->tv_sec) * 1000L + (now.tv_nsec - t->tv_nsec) / 1000000;
 }
+bool ui_counting(const Ui *u) { return u->book && u->uncounted > 0; }
+void ui_count_step(Ui *u) {
+    if (!ui_counting(u)) return;
+    int i = 0;
+    while (u->chapter_pages.d[i] >= 0) i++;
+    Layout l;                             /* apart from the page on screen */
+    layout_chapter(&u->book->chapters.d[i], &u->style, &l);
+    counted(u, i, l.pages.n);
+    layout_free(&l);
+    if (!u->uncounted) remember(u);
+}
+static void finish_count(Ui *u) { while (ui_counting(u)) ui_count_step(u); }
 static bool open_book(Ui *u, int index) {
     if (u->cur != index || !u->book) {
         struct timespec from, read;
@@ -301,10 +322,8 @@ static bool open_book(Ui *u, int index) {
         epub_free(u->book);
         u->book = bk; u->cur = index; u->lay_chapter = -1;
         u->chapter_pages.n = 0;
-        for (int i = 0; i < bk->chapters.n; i++) {
-            load_layout(u, i);
-            PUSH(u->chapter_pages, u->lay.pages.n);
-        }
+        for (int i = 0; i < bk->chapters.n; i++) PUSH(u->chapter_pages, -1);
+        u->uncounted = bk->chapters.n;
         LBook *b = current(u);
         if (!b->opened) b->chapter = bk->start;
         int ch = b->chapter >= 0 && b->chapter < bk->chapters.n ? b->chapter : 0;
@@ -336,6 +355,7 @@ static Refresh turn(Ui *u, int dir) {
 }
 
 static void find_passages(Ui *u) {
+    finish_count(u);
     int ch = u->lay_chapter, page = u->page;
     book_search(u->book, u->query, &u->hits);
     u->hit_pages.n = 0;
@@ -374,7 +394,7 @@ static float page_top(Ui *u) { return u->page ? 56 : 300; }
 static void draw_page(Ui *u, bool folio) {
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
     Page pg = u->lay.pages.d[u->page];
-    edges(u, fraction(u));
+    if (!u->uncounted) edges(u, fraction(u));
     int battery = u->cfg.dev.battery();
     bool low = battery >= 0 && battery <= 15 && !u->cfg.dev.charging();
     if (folio)                                  /* the running head: the book, or a warning in its place */
@@ -428,7 +448,7 @@ static void draw_page(Ui *u, bool folio) {
         T(u, 0, y + 68, 536, F_ITALIC, 22, 30, CENTER, 0, a);
         T(u, 0, y + 98, 536, F_ITALIC, 22, 30, CENTER, 0, b);
     }
-    if (folio) {
+    if (folio && !u->uncounted) {
         char n[16];
         snprintf(n, sizeof n, "%d", global_page(u));
         T(u, 60, 676, 416, F_REGULAR, 17, 0, CENTER, 0, n);
@@ -903,6 +923,7 @@ static int word_at(Ui *u, int x, int y, char *out, int max) {
     return -1;
 }
 static void highlight(Ui *u, int from, int to) {
+    finish_count(u);
     char path[1100];
     snprintf(path, sizeof path, "%s/highlights.txt", u->cfg.data_dir);
     FILE *f = fopen(path, "a");
@@ -1675,6 +1696,7 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
     case A_CONTENTS:
         u->contents_find = true;
+        finish_count(u);
         return go(u, S_CONTENTS);
     case A_DEVICE:
         if (!arg) u->under = u->screen == S_MENU ? S_READ : u->screen;     /* arg: back from updating */
