@@ -285,10 +285,19 @@ static void clock_page(Ui *u, bool count_words) {
     if (count_words) { u->lib.words_read += u->lay.pages.d[u->page].words * 1.3; u->lib.seconds_read += sec; }
 }
 
+static long ms_since(const struct timespec *t) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - t->tv_sec) * 1000L + (now.tv_nsec - t->tv_nsec) / 1000000;
+}
 static bool open_book(Ui *u, int index) {
     if (u->cur != index || !u->book) {
+        struct timespec from, read;
+        clock_gettime(CLOCK_MONOTONIC, &from);
         Book *bk = epub_open(u->lib.books.d[index].path, false);
         if (!bk || !bk->chapters.n) { epub_free(bk); return false; }
+        long reading = ms_since(&from);
+        clock_gettime(CLOCK_MONOTONIC, &read);
         epub_free(u->book);
         u->book = bk; u->cur = index; u->lay_chapter = -1;
         u->chapter_pages.n = 0;
@@ -303,6 +312,7 @@ static bool open_book(Ui *u, int index) {
         u->page = b->para >= bk->chapters.d[ch].paras.n && b->opened ? u->lay.pages.n - 1
                                                                       : layout_find(&u->lay, b->para, b->off);
         u->chapter_seconds = 0;
+        fprintf(stderr, "opened \"%s\": read %ld ms, layout %ld ms\n", u->lib.books.d[index].title, reading, ms_since(&read));
     }
     u->screen = S_READ;
     u->page_shown = time(NULL);
