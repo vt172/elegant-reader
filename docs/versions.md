@@ -69,5 +69,6 @@ The name is part of `VERSION`.
 | 0.51.1 | Yeats | The pages for an author and a section are close set on long rules, like the title list |
 | 0.52 | Zola | Sections can be dragged into a new order in the app |
 | 0.52.1 | Zola | The recent view is close set, like the title list |
+| 0.52.2 | Zola | Every title in a list is one size, wrapping if long; the app centres each focus line with its details |
 
 Next: the alphabet is done; start again at A.
