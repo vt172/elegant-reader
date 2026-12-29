@@ -33,6 +33,13 @@ REPO = "vt172/elegant-reader"
 # The plain file host, not api.github.com: that one allows 60 requests an hour, and one update takes 14.
 API = os.environ.get("ER_API")            # tests stand in their own release
 REFS = f"https://github.com/{REPO}.git/info/refs?service=git-upload-pack"
+# The Littré add-on is made here from these, each pinned and checked.
+LITTRE_XML = "https://codeload.github.com/funkypitt/xmlittre-data/zip/b44d144d12a153799e2c8f357ea91b049f8d83e2"
+LITTRE_XML_SUM = "4e8fa28c287e5a0be67d6752a47649e3f78efa777fc551498fe57f13368af90c"                  # of the letters' files, one after another
+LEXIQUE = ("https://files.pythonhosted.org/packages/dc/03/77f94be96bac73e7e95a1751fa7b26fc288c313e9d9ce559e252e49ee227/"
+           "pylexique-1.5.1-py3-none-any.whl")
+LEXIQUE_SUM = "41ae25154858101b376106d2bf24c21ff33df98623fe69e7d09256e7d4d8eebc"
+LITTRE_FILES = ("littre.dict", "littre.forms", "littre.index")     # the index last: with it, it is there
 
 
 
@@ -327,6 +334,7 @@ class Companion:
                 "installed": self._text(f"{APP}/VERSION").strip(),
                 "app": self.app_version(),
                 "reader": bool(self.device.entry(f"{APP}/elegant-reader")),
+                "littre": bool(self.device.entry(f"{APP}/assets/littre.index")),
                 "free": self.device.free(),
                 "wifi": self.device is not self.cable,
                 "backup": os.path.exists(os.path.join(HOME, "backup", "elegant-reader"))}
@@ -773,6 +781,55 @@ class Companion:
             changed.append(path)
         return {"changed": len(changed)}
 
+    # ---- add-ons ----
+    def _get(self, url):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "elegant-reader-companion"})
+            with urllib.request.urlopen(request, timeout=120) as r:
+                return r.read()
+        except OSError as e:
+            raise DeviceError(f"Could not download the dictionary: {e}")
+
+    def _littre_sources(self):
+        damaged = DeviceError("The download was not what was expected. Nothing was changed; try again.")
+        self.progress = "Downloading the Littré (35 MB)…"
+        try:
+            with zipfile.ZipFile(io.BytesIO(self._get(LITTRE_XML))) as z:
+                xml = [z.read(n) for n in sorted(z.namelist()) if n.endswith(".xml")]
+        except zipfile.BadZipFile:
+            raise damaged
+        wheel = self._get(LEXIQUE)
+        if hashlib.sha256(b"".join(xml)).hexdigest() != LITTRE_XML_SUM or hashlib.sha256(wheel).hexdigest() != LEXIQUE_SUM:
+            raise damaged
+        with zipfile.ZipFile(io.BytesIO(wheel)) as z:
+            return xml, z.read("pylexique/Lexique383/Lexique383.txt")
+
+    def add_littre(self):
+        self._need_device()
+        try:
+            xml, lexique = self._littre_sources()
+            self.progress = "Making the dictionary…"
+            files = er_meta.build_littre(xml, lexique)
+            if sum(map(len, files.values())) + (10 << 20) > self.device.free():
+                raise DeviceError("There is not room for the Littré on the Kindle.")
+            self.device.remove(f"{APP}/assets/littre.index")
+            for name in LITTRE_FILES:
+                self.progress = f"Sending the Littré: {LITTRE_FILES.index(name) + 1} of {len(LITTRE_FILES)}"
+                local = os.path.join(self.tmp, name)
+                with open(local, "wb") as f:
+                    f.write(files[name])
+                self.device.write(local, f"{APP}/assets/{name}")
+                os.remove(local)
+            return {}
+        finally:
+            self.progress = ""
+
+    def remove_littre(self):
+        self._need_device()
+        for name in reversed(LITTRE_FILES):
+            self.device.remove(f"{APP}/assets/{name}")
+        return {}
+
     def rollback(self):
         self._need_device()
         old = os.path.join(HOME, "backup", "elegant-reader")
@@ -862,6 +919,8 @@ def make_server(companion, key, port=0):
                         out = companion.update_zip(body)
                     elif route == ("POST", "/api/wifi"):
                         out = companion.wifi(**json.loads(body))
+                    elif route == ("POST", "/api/littre"):
+                        out = companion.add_littre() if json.loads(body)["add"] else companion.remove_littre()
                     elif route == ("POST", "/api/rollback"):
                         out = companion.rollback()
                     elif route == ("POST", "/api/token"):

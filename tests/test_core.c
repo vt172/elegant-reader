@@ -30,6 +30,9 @@ static void test_epub(void) {
     b = epub_open(book("frankenstein.epub"), false);          /* no table of contents */
     OK(b && b->chapters.n == 1 && !strcmp(b->chapters.d[0].title, "Letter 1"));
     epub_free(b);
+    b = epub_open(book("../candide.epub"), false);
+    OK(b && b->lang && !strcmp(b->lang, "fr-FR"));
+    epub_free(b);
     OK(!epub_open("/nonexistent.epub", false));
     FILE *f = fopen(book("../broken.epub"), "w"); fputs("not a zip file", f); fclose(f);
     OK(!epub_open(book("../broken.epub"), false));
@@ -189,6 +192,50 @@ static void test_dictionary(void) {
     free(e.word); free(e.text);
     e = dict_lookup("build/dict", "qqqzzzz");
     OK(!e.text);
+}
+/* The Littré add-on: sorted "word TAB offset TAB length" and "form TAB headword..." files. */
+static void test_littre(void) {
+    char dir[600], path[700];
+    snprintf(dir, sizeof dir, "%s/littre", data);
+    mkdir(dir, 0755);
+    Entry e = dict_lookup_fr("/nonexistent", "aimer");
+    OK(!e.word && !e.text);                                   /* not installed */
+    static const char *heads[][2] = {                         /* in byte order */
+        {"aimer", "\x01v. a.\nAvoir de l'affection.\n\x02« J'aime » RAC.\n"},
+        {"homme", "\x01s. m.\nAnimal raisonnable.\n"},
+        {"porte", "\x01s. f.\nOuverture.\n"},
+        {"porter", "\x01v. a.\nSoutenir un fardeau.\n"},
+        {"école", "\x01s. f.\nLieu o\xc3\xb9 l'on enseigne.\n"}};
+    snprintf(path, sizeof path, "%s/littre.dict", dir); FILE *d = fopen(path, "wb");
+    snprintf(path, sizeof path, "%s/littre.index", dir); FILE *x = fopen(path, "wb");
+    for (int i = 0; i < 5; i++) {
+        fprintf(x, "%s\t%ld\t%zu\n", heads[i][0], ftell(d), strlen(heads[i][1]));
+        fputs(heads[i][1], d);
+    }
+    fclose(d); fclose(x);
+    snprintf(path, sizeof path, "%s/littre.forms", dir); x = fopen(path, "wb");
+    fputs("aimaient\taimer\nhommes\thomme\nporte\tporter\tporte\nportes\tporte\tporter\n", x);
+    fclose(x);
+#define FINDS(held, head) do { e = dict_lookup_fr(dir, held); OK(e.word && !strcmp(e.word, head) && e.text); \
+        free(e.word); free(e.text); } while (0)
+    FINDS("aimer", "aimer");
+    FINDS("Aimaient", "aimer");
+    FINDS("École", "école");                                  /* capitals with accents */
+    FINDS("l\xe2\x80\x99homme", "homme");                     /* elision */
+    FINDS("L'Homme,", "homme");
+    FINDS("« hommes »", "homme");
+    FINDS("qu'aimaient", "aimer");
+    FINDS("aimaient-ils", "aimer");                           /* inversion */
+    e = dict_lookup_fr(dir, "portes");                        /* noun and verb: both, each named */
+    OK(!strcmp(e.word, "porte") && strstr(e.text, "Ouverture.") && strstr(e.text, "\x03porter\n\x01v. a."));
+    free(e.word); free(e.text);
+    e = dict_lookup_fr(dir, "porte");                         /* commonest first, neither twice */
+    OK(!strcmp(e.word, "porter") && strstr(e.text, "\x03porte\n") && !strstr(e.text, "\x03porter"));
+    free(e.word); free(e.text);
+    e = dict_lookup_fr(dir, "Qqqzz");
+    OK(e.word && !strcmp(e.word, "qqqzz") && !e.text);        /* installed, not found */
+    free(e.word);
+#undef FINDS
 }
 static int wifi, air, light = 12;
 static int gw(void) { return wifi; } static void sw(int v) { wifi = v; }
@@ -589,6 +636,7 @@ int main(int argc, char **argv) {
     test_notes();
     test_library();
     test_dictionary();
+    test_littre();
     test_search();
     test_changed();
     test_ui(argv[1]);

@@ -94,3 +94,4 @@ The name is part of `VERSION`.
 | 0.59 | Gogol | Footnotes and pictures; chapter titles no longer doubled; a quieter Open |
 
 Next: H.
+| 0.60 | Hugo | The Littré for French books, added from the companion app |

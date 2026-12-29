@@ -1014,6 +1014,8 @@ static int dict_text(Ui *u, int page, bool draw) {
     while (*p) {
         Face f = F_REGULAR;
         if (*p == 1) { f = F_ITALIC; p++; if (line % per) line++; }   /* room before a part of speech */
+        else if (*p == 2) { f = F_ITALIC; p++; }                      /* a quotation */
+        else if (*p == 3) { f = F_MEDIUM; p++; if (line % per) line++; }   /* a further headword */
         const char *end = strchr(p, '\n');
         if (!end) end = p + strlen(p);
         while (p < end) {
@@ -1043,6 +1045,7 @@ static void draw_dict(Ui *u) {
     dict_text(u, u->dict_page, true);
     turning(u, u->dict_page, u->dict_pages);
 }
+static bool french(const Ui *u) { return u->book->lang && !strncasecmp(u->book->lang, "fr", 2); }
 /* The word under a point on the reading page, without punctuation. */
 static int word_at(Ui *u, int x, int y, char *out, int max) {
     Page pg = u->lay.pages.d[u->page];
@@ -1060,17 +1063,19 @@ static int word_at(Ui *u, int x, int y, char *out, int max) {
         int a = r.start, b = r.start + r.len;
         while (a > 0 && (isalpha((unsigned char)p[a - 1]) || (unsigned char)p[a - 1] >= 0x80) && (unsigned char)p[a - 1] != 0x94) a--;
         while (p[b] && (isalpha((unsigned char)p[b]) || (unsigned char)p[b] >= 0x80) && (unsigned char)p[b] != 0xE2) b++;
+        /* the dropped capital belongs to the first word of the chapter, which may have grown back over it */
+        bool dropped = !u->page && k == 0 && u->lay.drop[0] && a >= (int)strlen(u->lay.drop);
         while (a < b && !isalpha((unsigned char)p[a]) && (unsigned char)p[a] != 0xC3) a++;
         int n = 0;
         while (a < b && n < max - 1) {
             uint32_t cp; int len = utf8_next(p + a, &cp);
-            if (cp >= 0x2000 || !(isalpha(cp < 128 ? (int)cp : 'a') || cp == '-' || cp == '\'')) break;
+            if (french(u) && cp == 0x2019) ;                    /* l\u2019homme is one word to the Littr\u00e9 */
+            else if (cp >= 0x2000 || !(isalpha(cp < 128 ? (int)cp : 'a') || cp == '-' || cp == '\'')) break;
             if (n + len >= max) break;
             memcpy(out + n, p + a, len); n += len; a += len;
         }
         out[n] = 0;
-        /* the dropped capital belongs to the first word of the chapter */
-        if (!u->page && k == 0 && u->lay.drop[0] && n + (int)strlen(u->lay.drop) < max) {
+        if (dropped && n + (int)strlen(u->lay.drop) < max) {
             size_t d = strlen(u->lay.drop);
             memmove(out + d, out, n + 1);
             memcpy(out, u->lay.drop, d);
@@ -2017,10 +2022,17 @@ Refresh ui_event(Ui *u, Event e) {
             if (b >= 0 && b != a) { highlight(u, a, b); return R_NONE; }
         }
         free(u->entry.word); free(u->entry.text);
-        u->entry = dict_lookup(u->cfg.data_dir, w);
-        if (!u->entry.text) {                          /* the dictionary ships with the app */
-            free(u->entry.word);
-            u->entry = dict_lookup(u->cfg.asset_dir, w);
+        u->entry = (Entry){0};
+        if (french(u)) {                               /* the Littré, where it has been added */
+            u->entry = dict_lookup_fr(u->cfg.data_dir, w);
+            if (!u->entry.word) u->entry = dict_lookup_fr(u->cfg.asset_dir, w);
+        }
+        if (!u->entry.word) {
+            u->entry = dict_lookup(u->cfg.data_dir, w);
+            if (!u->entry.text) {                      /* the dictionary ships with the app */
+                free(u->entry.word);
+                u->entry = dict_lookup(u->cfg.asset_dir, w);
+            }
         }
         u->dict_page = 0;
         u->dict_pages = dict_text(u, 0, false);
