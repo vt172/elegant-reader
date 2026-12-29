@@ -80,5 +80,6 @@ The name is part of `VERSION`.
 | 0.55.3 | Calvino | The Mac app is built so that macOS lets it reach the Kindle over Wi-Fi |
 | 0.55.4 | Calvino | Once paired, the Sync screen no longer shows the code |
 | 0.56 | Dickinson | Tap Wi-Fi or Sync to switch it, hold to open it; Sync can stay on; brightness moves to the foot |
+| 0.56.1 | Dickinson | The Device page no longer says its own name |
 
 Next: E.

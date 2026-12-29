@@ -692,7 +692,6 @@ static void draw_device(Ui *u) {
     T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
     btn(u, 30, 0, 140, 66, A_BACK, 0);
     /* one left edge, as on the Wi-Fi and Update screens it leads to */
-    T(u, 276, 18, 200, F_ITALIC, 24, 44, RIGHT, 0, "Device");   /* a name, not a heading: the rows want the room */
     /* brightness at the foot, where a thumb already is */
     T(u, 60, TRACK_Y - 68, 416, F_REGULAR, 24, 44, LEFT, 0, "Brightness");
     float x = TRACK_X + TRACK_W * d->light() / 24.0f;
