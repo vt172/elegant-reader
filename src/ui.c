@@ -687,15 +687,6 @@ static void sentence(Ui *u, float y, const char *lead, const char *word, Action 
     T(u, x + w + 3, y, 20, F_REGULAR, 40, 56, LEFT, 0, ".");
     btn(u, 40, y - 6, 456, 70, a, arg);
 }
-static void spell(char *out, size_t size, int n) {             /* 0 to 100, as a sentence begins */
-    static const char *ones[] = {"no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
-    static const char *tens[] = {"twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
-    if (n >= 100) snprintf(out, size, "a hundred");
-    else if (n < 20) snprintf(out, size, "%s", ones[n < 0 ? 0 : n]);
-    else snprintf(out, size, n % 10 ? "%s-%s" : "%s", tens[n / 10 - 2], ones[n % 10]);
-    if (*out) *out = (char)toupper((unsigned char)*out);
-}
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
     if (u->under == S_READ) edges(u, fraction(u));
@@ -720,10 +711,8 @@ static void draw_device(Ui *u) {
     btn(u, 40, 500, 456, y + 38 - 500, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
-        char count[40], line[96];
-        spell(count, sizeof count, battery > 100 ? 100 : battery);
-        if (d->charging()) { *count = (char)tolower((unsigned char)*count); snprintf(line, sizeof line, "Charging, at %s per cent.", count); }
-        else snprintf(line, sizeof line, "%s per cent of the battery remains.", count);
+        char line[64];
+        snprintf(line, sizeof line, d->charging() ? "Charging, at %d%%." : "%d%% of the battery remains.", battery > 100 ? 100 : battery);
         T(u, 60, y + 30, 416, F_ITALIC, 21, 30, LEFT, 0, line);
     }
     /* brightness at the foot, where a thumb already is; its two ends name it */

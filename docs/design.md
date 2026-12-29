@@ -59,7 +59,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
 - **Holding a book:** "I have finished it" or take it out of focus, each with a short goodbye.
 - **Device:** Back at the top left and no title. The page says how things stand, in three large sentences: "The page is
   white", "Wi-Fi is on", "Sync is off". The underlined word is the switch; hold Wi-Fi or Sync for its own screen.
-  A colophon below: the version, "Look for a newer one", the battery in words. Brightness at the foot, its ends
+  A colophon below: the version, "Look for a newer one", the battery. Brightness at the foot, its ends
   naming it.
   The light changes while you drag; the knob redraws when you lift your finger.
 - **Dictionary:** hold a word to open a page for it, split into pages if long.

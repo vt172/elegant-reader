@@ -105,6 +105,8 @@ input[type=file]{display:none}
 <script>
 const key = location.hash.slice(1), $ = id => document.getElementById(id);
 let kindle = null, staged = [], removed = new Set(), dirty = false, busy = false;
+let free = false, leaving = new Set();       // free: the job leaves the page usable; leaving: paths being removed now
+const locked_ = () => busy && !free;
 let locked = [], sparing = new Set(), viewingLocked = false, doubles = [], reviewing = false, separate = new Set(), tab = 'focus', open = null, more = false, proposals = [], latest = null, signin = false, message = '';
 
 async function api(path, body, raw) {
@@ -118,7 +120,7 @@ const el = (tag, props = {}, ...children) => {
   const n = Object.assign(document.createElement(tag), props);
   n.append(...children.filter(c => c !== null && c !== false)); return n;
 };
-const button = (text, onclick, className = '') => el('button', {textContent: text, onclick, className, type: 'button', disabled: busy});
+const button = (text, onclick, className = '') => el('button', {textContent: text, onclick, className, type: 'button', disabled: locked_()});
 const link = (text, onclick) => button(text, onclick, 'link');
 const words = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] || String(n);
 /* A book in a series shows its number and own name. Same rule as lib_shown() in the reader. */
@@ -165,17 +167,23 @@ const touched = () => { edited = true; dirty = true; message = ''; footer(); }; 
 const allBooks = () => kindle ? [...staged, ...kindle.books] : [];
 
 async function working(text, job) {
-  if (busy) return;
+  if (busy) { if (free) say('One moment: still at work.'); return; }
   busy = true; message = text; render();
   const watch = setInterval(async () => {       // long jobs say how far they are
     try { const p = (await api('/api/progress')).progress; if (busy && p) say(p); } catch (e) {}
   }, 700);
   try { await job(); } catch (e) { message = e.message; }
   clearInterval(watch);
-  busy = false; render();
+  busy = false; free = false; render();
   if (later.length) addFiles(later.splice(0));               // books handed over while we were at it
 }
 const later = [];
+/* A job that leaves you the page: browse, add, file and remove while it runs. */
+function meanwhile(text, job) {
+  if (busy) return working(text, job);
+  free = true;
+  return working(text, job);
+}
 
 /* ---- the foot of every page: what is waiting, or what is happening ---- */
 function footer() {
@@ -187,7 +195,7 @@ function footer() {
   if (!text && kindle) text = tab === 'books' ? count(kindle.books.length, 'book')
     : tab === 'focus' ? count(focused().length, 'book') + ' in focus'
     : tab === 'sections' ? count(kindle.sections.length, 'section') : (kindle.free / 1e9).toFixed(1) + ' GB free';
-  const bar = kindle && !busy && !message && (tab === 'books' ? !reviewing && !viewingLocked && !viewingTitles : tab === 'sections' && inside !== null) ? selectionBar() : null;
+  const bar = kindle && (free ? chosen.size : !busy && !message) && (tab === 'books' ? !reviewing && !viewingLocked && !viewingTitles : tab === 'sections' && inside !== null) ? selectionBar() : null;
   if (bar) $('message').replaceChildren(...bar.filter(Boolean));
   else $('message').textContent = text;
   $('send').hidden = !dirty || busy || !kindle || !!bar;
@@ -243,7 +251,7 @@ function selectionBar() {
       for (const b of staying) if (b.token) staged = staged.filter(x => x !== b); else removed.add(b.path);
       chosen.clear(); dirty = pending(); message = ''; render();
     }) : null,
-    picks.some(b => removed.has(b.path)) ? button('keep', () => {
+    picks.some(b => removed.has(b.path) && !leaving.has(b.path)) ? button('keep', () => {
       for (const b of picks) removed.delete(b.path);
       chosen.clear(); dirty = pending(); render();
     }) : null,
@@ -416,7 +424,7 @@ function sectionsPage() {
   if (inside !== null && kindle.sections[inside]) return sectionPage(kindle.sections[inside]);
   inside = null;
   let held = null;                  // the one being dragged; the others make way as it passes
-  const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i), draggable: !busy,
+  const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i), draggable: !locked_(),
     ondragstart: e => { held = e.currentTarget; held.classList.add('held'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.name); },
     ondragover: e => {
       if (!held) return;                       // files from the desk are the window's business
@@ -557,25 +565,30 @@ async function load() {
 /* EPUBs only, whatever else a folder holds; one unreadable book does not stop the rest. */
 async function addFiles(files) {
   if (!kindle) return;
-  if (busy) { later.push(...files); return; }                // never dropped: they follow
+  if (locked_()) { later.push(...files); return; }           // never dropped: they follow
   const epubs = files.filter(f => /\.epub$/i.test(f.name) && !f.name.startsWith('.'));
   if (!epubs.length) return say('There are no EPUB books there.');
   const have = new Set(kindle.books.map(b => b.path.split('/').pop() + ':' + b.size));
+  for (const s of staged) have.add(s.file + ':' + s.size);
   const books = epubs.filter(f => !have.has(f.name + ':' + f.size));    // no need to send those again
   if (!books.length) return say('The Kindle already has all of those.');
   tab = 'books'; leaf = 0;                 // the new ones come first
-  await working('Reading your books…', async () => {
+  const alongside = busy;                                    // a send has the foot: leave it its progress
+  const read = async () => {
     const skipped = [];
     for (const [i, f] of books.entries()) {
-      say('Reading ' + (i + 1) + ' of ' + books.length + '…');
+      if (!alongside) say('Reading ' + (i + 1) + ' of ' + books.length + '…');
       try {
         const s = await api('/api/stage?name=' + encodeURIComponent(f.name), f, true);
         staged = staged.filter(x => x.file !== s.file).concat(s);
-        dirty = true;
+        dirty = true; render();
       } catch (e) { skipped.push(e.message); }
     }
-    message = skipped.join(' ');
-  });
+    if (skipped.length || !alongside) message = skipped.join(' ');
+    render();
+  };
+  if (alongside) await read();
+  else await meanwhile('Reading your books…', read);
   findDoubles();
 }
 /* A dropped folder arrives as an entry to walk through. */
@@ -593,7 +606,7 @@ const chooseFolder = () => working('Choose a folder in the window that opened…
   kindle.folder = (await api('/api/folder/choose', {})).folder;
   message = '';
 });
-const sync = () => working('Comparing the folder with the Kindle…', async () => {
+const sync = () => meanwhile('Comparing the folder with the Kindle…', async () => {
   const out = await api('/api/sync', {});
   const names = new Set(out.add.map(b => b.file));
   staged = staged.filter(b => !names.has(b.file)).concat(out.add);
@@ -678,11 +691,26 @@ for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(ty
     Promise.all(entries.map(filesIn)).then(lists => addFiles(lists.flat()), () => say('That could not be read.'));
   }
 });
-$('send').onclick = () => working(kindle.wifi ? 'Sending. Leave Sync open…' : 'Sending. Leave the cable in…', async () => {
-  kindle = await api('/api/send', {add: staged.map(s => s.token), remove: [...removed], sections: kindle.sections,
-    authors: kindle.authors, size: kindle.size, ...(focusEdited ? {focus: focused().map(b => b.title)} : {})});
-  staged = []; removed = new Set(); dirty = false; edited = false; focusEdited = false; chosen.clear();
-  message = kindle.wifi ? 'Sent. Press Done on the Kindle.' : 'Sent. You can unplug the Kindle.';
+$('send').onclick = () => meanwhile(kindle.wifi ? 'Sending. Leave Sync open…' : 'Sending. Leave the cable in…', async () => {
+  const going = [...staged], outs = [...removed];
+  const edits = () => JSON.stringify([kindle.sections, kindle.authors, kindle.size, kindle.focus]);
+  const before = edits();
+  leaving = new Set(outs);
+  let fresh;
+  try {
+    fresh = await api('/api/send', {add: going.map(s => s.token), remove: outs, sections: kindle.sections,
+      authors: kindle.authors, size: kindle.size, ...(focusEdited ? {focus: focused().map(b => b.title)} : {})});
+  } finally { leaving = new Set(); }
+  // only what went is settled; what you did meanwhile waits for the next send
+  const later_ = edits() !== before;
+  if (later_) Object.assign(fresh, {sections: kindle.sections, authors: kindle.authors, size: kindle.size, focus: kindle.focus});
+  else edited = focusEdited = false;
+  const still = new Set(staged.map(s => s.token));
+  for (const s of going) if (!still.has(s.token)) removed.add('documents/' + s.file);      // taken back too late: take it off
+  staged = staged.filter(s => !going.some(g => g.token === s.token));
+  for (const path of outs) removed.delete(path);
+  kindle = fresh; dirty = pending(); chosen.clear();
+  message = dirty ? 'Sent. More is waiting.' : kindle.wifi ? 'Sent. Press Done on the Kindle.' : 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);
   setTimeout(check);
 });

@@ -833,19 +833,19 @@ def make_server(companion, key, port=0):
                     out = companion.latest()
                     out["app_behind"] = companion.app_is_behind(out)
                     return self.reply(200, out)
+                if route == ("POST", "/api/stage"):     # reading a file from the Mac: never waits for a send
+                    return self.reply(200, companion.stage(query["name"][0], body))
+                if route == ("POST", "/api/duplicates"):
+                    return self.reply(200, {"groups": er_meta.duplicates(json.loads(body)["books"])})
                 with companion.lock:
                     if route == ("GET", "/api/state"):
                         out = companion.state()
                     elif route == ("GET", "/api/reading"):
                         out = companion.reading()
-                    elif route == ("POST", "/api/stage"):
-                        out = companion.stage(query["name"][0], body)
                     elif route == ("POST", "/api/send"):
                         out = companion.send(json.loads(body))
                     elif route == ("POST", "/api/protected"):
                         out = companion.protected()
-                    elif route == ("POST", "/api/duplicates"):
-                        out = {"groups": er_meta.duplicates(json.loads(body)["books"])}
                     elif route == ("POST", "/api/folder"):
                         out = companion.set_folder(json.loads(body)["path"])
                     elif route == ("POST", "/api/folder/choose"):
