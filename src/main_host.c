@@ -5,6 +5,13 @@
 #include "ui.h"
 
 static int wifi = 1, airplane, light = 12;
+static char here[64];
+static int networks(Network *out, int max) {
+    int n = wifi_parse("{essid=\"Home\", key_mgmt=\"WPA-PSK\", known=\"no\"}\n{essid=\"The Neighbours\", key_mgmt=\"WPA-PSK\"}\n{essid=\"Cafe\", key_mgmt=\"NONE\"}", out, max);
+    for (int i = 0; i < n; i++) out[i].current = !strcmp(out[i].ssid, here);
+    return n;
+}
+static int join(const char *ssid, const char *password) { snprintf(here, sizeof here, "%s", ssid); return 1; }
 static int get_wifi(void) { return wifi; }
 static void set_wifi(int v) { wifi = v; }
 static int get_air(void) { return airplane; }
@@ -24,7 +31,7 @@ static void shot(Ui *u, Canvas *c, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc != 4) { fprintf(stderr, "usage: %s ASSETS DATA BOOKS\n", argv[0]); return 2; }
-    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging}, 1072, 1448};
+    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging, networks, join}, 1072, 1448};
     Ui *u = ui_new(&cfg);
     if (!u) return 1;
     Canvas c = {cfg.w, cfg.h, xrealloc(NULL, (size_t)cfg.w * cfg.h)};
@@ -45,6 +52,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(cmd, "wake")) ev.type = E_WAKE;
         else { fprintf(stderr, "unknown command %s\n", cmd); return 2; }
         ui_event(u, ev);
+        if (ui_busy(u)) ui_work(u);
         if (ui_update_wanted(u)) {                /* the simulator only pretends */
             ui_update_line(u, "Looking for a newer version.");
             ui_update_line(u, "Fetching the next one.");

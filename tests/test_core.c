@@ -350,11 +350,42 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, device: no book is open */
-    tap(u, c, 395, 470); OK(air == 1);                        /* "on" */
-    tap(u, c, 440, 470); OK(air == 0);                        /* "off" */
+    tap(u, c, 100, 452);                                      /* Wi-Fi */
+    ui_work(u); ui_draw(u, c);
+    tap(u, c, 450, 122); OK(air == 1);                        /* "off" */
+    tap(u, c, 396, 122); OK(air == 0);                        /* "on" */
+    ui_work(u); ui_draw(u, c);
+    tap(u, c, 60, 30);                                        /* Back, to Device */
     tap(u, c, 60, 30);                                        /* Back, to the library */
     tap(u, c, 268, 30); tap(u, c, 268, 400);                  /* bar, and away again */
     tap(u, c, 268, 668 - 8);
+    ui_free(u);
+}
+
+static char asked[128];
+static int nets(Network *out, int max) {
+    return wifi_parse("2\n{essid=\"Home, sweet\", key_mgmt=\"WPA-PSK\", known=\"no\", signal=4}\n{essid=Cafe, key_mgmt=NONE}\n{essid=\"\"}", out, max);
+}
+static int join_net(const char *ssid, const char *pass) { snprintf(asked, sizeof asked, "%s|%s", ssid, pass); return 0; }
+static void test_wifi(const Config *cfg, Canvas *c) {
+    Network n[4];
+    OK(nets(n, 4) == 2);
+    OK(!strcmp(n[0].ssid, "Home, sweet") && n[0].secured && !n[0].known);
+    OK(!strcmp(n[1].ssid, "Cafe") && !n[1].secured);
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);
+    tap(u, c, 100, 452); OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
+    tap(u, c, 100, 226);                                        /* the locked one */
+    for (int i = 0; i < 8; i++) tap(u, c, 34, 500);             /* q */
+    tap(u, c, 470, 690); OK(ui_busy(u)); ui_work(u);
+    OK(!strcmp(asked, "Home, sweet|qqqqqqqq"));
+    ui_draw(u, c);
+    tap(u, c, 450, 122);                                        /* off */
+    OK(cfg->dev.airplane() && !ui_busy(u));
+    ui_draw(u, c);
+    tap(u, c, 396, 122);                                        /* and on again: it looks round */
+    OK(!cfg->dev.airplane() && ui_busy(u)); ui_work(u);
     ui_free(u);
 }
 
@@ -378,7 +409,7 @@ static void test_main_author(void) {
 
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
-    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc}, c.w, c.h};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h};
     char path[600];
     snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
     Ui *u = ui_new(&cfg);
@@ -394,6 +425,7 @@ static void test_ui(const char *assets) {
     test_main_author();
     remove(path);
     test_section_page(&cfg, &c);
+    test_wifi(&cfg, &c);
     test_many_by_one(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);
@@ -414,9 +446,12 @@ static void test_ui(const char *assets) {
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
     tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
-    tap(u, &c, 440, 470); OK(air == 0);
-    tap(u, &c, 395, 470); OK(air == 1);
-    ui_event(u, (Event){E_SWIPE, 952, 550, 536, 550}); OK(light == 24);
+    tap(u, &c, 100, 452); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
+    tap(u, &c, 450, 122); OK(air == 1);
+    tap(u, &c, 396, 122); OK(air == 0);
+    ui_work(u); ui_draw(u, &c);
+    tap(u, &c, 60, 30);                                       /* Back, to Device */
+    ui_event(u, (Event){E_SWIPE, 952, 524, 536, 524}); OK(light == 24);
     ui_event(u, (Event){E_SLEEP, 0, 0, 0, 0}); ui_draw(u, &c);
     ui_event(u, (Event){E_WAKE, 0, 0, 0, 0}); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back */

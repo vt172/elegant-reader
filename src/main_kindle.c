@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -30,13 +31,92 @@ static void prop_set(const char *publisher, const char *prop, long v) {
     snprintf(cmd, sizeof cmd, "lipc-set-prop -i %s %s %ld >/dev/null 2>&1", publisher, prop, v);
     if (system(cmd)) fprintf(stderr, "failed: %s\n", cmd);
 }
-/* Airplane mode is the Kindle's "wireless off"; Wi-Fi is its Wi-Fi daemon. */
+/* Airplane mode is the Kindle's "wireless off", shown to the reader as Wi-Fi off; Wi-Fi is its Wi-Fi daemon. */
 static int get_air(void) { return !prop_get("com.lab126.cmd", "wirelessEnable", 1); }
 static void set_air(int on) { prop_set("com.lab126.cmd", "wirelessEnable", !on); }
 static int get_wifi(void) { return !get_air() && prop_get("com.lab126.wifid", "enable", 0); }
 static void set_wifi(int on) {
     if (on) prop_set("com.lab126.cmd", "wirelessEnable", 1);
     prop_set("com.lab126.wifid", "enable", on);
+}
+/* Runs a lipc tool without a shell, so a network's name cannot be taken for a command. */
+static void run(const char *const argv[], const char *in, char *out, size_t max) {
+    int to[2], from[2];
+    if (out) out[0] = 0;
+    if (pipe(to)) return;
+    if (pipe(from)) { close(to[0]); close(to[1]); return; }
+    pid_t pid = fork();
+    if (!pid) {
+        dup2(to[0], 0); dup2(from[1], 1);
+        close(to[0]); close(to[1]); close(from[0]); close(from[1]);
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(to[0]); close(from[1]);
+    if (in && write(to[1], in, strlen(in)) < 0) fprintf(stderr, "could not speak to %s\n", argv[0]);
+    close(to[1]);
+    char spare[512];
+    size_t n = 0;
+    for (;;) {
+        bool room = out && n + 1 < max;
+        ssize_t got = read(from[0], room ? out + n : spare, room ? max - 1 - n : sizeof spare);
+        if (got <= 0) break;
+        if (room) n += (size_t)got;
+    }
+    if (out) out[n] = 0;
+    close(from[0]);
+    if (pid > 0) waitpid(pid, NULL, 0);
+}
+static bool wifi_says(const char *prop, const char *want) {
+    char out[64];
+    run((const char *const[]){"lipc-get-prop", "com.lab126.wifid", prop, NULL}, NULL, out, sizeof out);
+    return !strncmp(out, want, strlen(want));
+}
+static const char *net_log;                  /* what the Kindle last said, for when it says something new */
+static int networks(Network *found, int max) {
+    static char out[32768], now[4096];
+    if (!get_wifi()) { set_wifi(1); sleep(3); }
+    run((const char *const[]){"lipc-set-prop", "com.lab126.wifid", "scan", "", NULL}, NULL, NULL, 0);
+    for (int i = 0; i < 40; i++) { usleep(250000); if (i > 3 && wifi_says("scanState", "idle")) break; }
+    run((const char *const[]){"lipc-hash-prop", "-n", "com.lab126.wifid", "scanList", NULL}, NULL, out, sizeof out);
+    int n = wifi_parse(out, found, max);
+    FILE *f = net_log ? fopen(net_log, "w") : NULL;
+    if (f) { fprintf(f, "%d networks read from:\n%s\n", n, out); fclose(f); }
+    if (wifi_says("cmState", "CONNECTED")) {
+        Network here[1];
+        run((const char *const[]){"lipc-hash-prop", "-n", "com.lab126.wifid", "currentEssid", NULL}, NULL, now, sizeof now);
+        if (wifi_parse(now, here, 1)) {
+            int i = 0;
+            while (i < n && strcmp(found[i].ssid, here[0].ssid)) i++;
+            if (i == n) { found[i = 0] = here[0]; if (!n) n = 1; }
+            Network w = found[i];
+            memmove(found + 1, found, (size_t)i * sizeof *found);
+            w.current = true;
+            found[0] = w;                    /* the one we are on comes first */
+        }
+    }
+    return n;
+}
+static void quoted(const char *in, char *out, size_t max) {
+    size_t n = 0;
+    for (; *in && n + 3 < max; in++) { if (*in == '"' || *in == '\\') out[n++] = '\\'; out[n++] = *in; }
+    out[n] = 0;
+}
+/* password: NULL for a network the Kindle already knows, "" for an open one. */
+static int join(const char *ssid, const char *password) {
+    if (password) {
+        char s[140], p[140], profile[400];
+        quoted(ssid, s, sizeof s); quoted(password, p, sizeof p);
+        if (*password) snprintf(profile, sizeof profile, "{index=\"0\", essid=\"%s\", smethod=\"wpa2\", secured=\"yes\", psk=\"%s\"}\n", s, p);
+        else snprintf(profile, sizeof profile, "{index=\"0\", essid=\"%s\", smethod=\"open\", secured=\"no\"}\n", s);
+        run((const char *const[]){"lipc-hash-prop", "com.lab126.wifid", "createProfile", NULL}, profile, NULL, 0);
+    }
+    run((const char *const[]){"lipc-set-prop", "com.lab126.wifid", "cmConnect", ssid, NULL}, NULL, NULL, 0);
+    for (int i = 0; i < 40; i++) {
+        usleep(500000);
+        if (i > 3 && wifi_says("cmState", "CONNECTED")) return 1;
+    }
+    return 0;
 }
 static int light_now = -1;
 static int get_light(void) {
@@ -121,7 +201,7 @@ static void update(Ui *u, Canvas *c, const Config *cfg) {
     char cmd[1400], line[200];
     present(u, c, R_PAGE);
     if (get_air()) {
-        ui_update_line(u, "Airplane mode is on.");
+        ui_update_line(u, "Wi-Fi is off.");
         ui_update_done(u, false);
         present(u, c, R_PAGE);
         return;
@@ -155,8 +235,11 @@ int main(int argc, char **argv) {
     fbink_get_state(&fbcfg, &st);
     fprintf(stderr, "device %s (%s), %ux%u\n", st.device_name, st.device_platform, st.view_width, st.view_height);
 
-    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging},
+    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging, networks, join},
                   (int)st.view_width, (int)st.view_height};
+    static char log_path[1100];              /* what the Kindle said of the networks, should the list look wrong */
+    snprintf(log_path, sizeof log_path, "%s/wifi-log.txt", argv[2]);
+    net_log = log_path;
     Canvas c = {cfg.w, cfg.h, xrealloc(NULL, (size_t)cfg.w * cfg.h)};
     Ui *u = ui_new(&cfg);
     if (!u) return 1;
@@ -229,6 +312,7 @@ int main(int argc, char **argv) {
         }
         if (ui_update_wanted(u)) update(u, &c, &cfg);
         else if (r != R_NONE) present(u, &c, r);
+        if (ui_busy(u)) present(u, &c, ui_work(u));          /* the screen has said so; now do it */
     }
     ioctl(touch.fd, EVIOCGRAB, 0);
     if (power) { if (system("killall lipc-wait-event >/dev/null 2>&1")) {} pclose(power); }

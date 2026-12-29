@@ -1,3 +1,4 @@
+#include <ctype.h>
 /* Every screen of the reader. Coordinates are those of the approved mockup
    (536 x 724) and are scaled to the panel, 2x on the Kindle. */
 #include "ui.h"
@@ -12,13 +13,14 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
-    A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
+    A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_RADIO, A_DARK, A_PAGE_NEXT, A_RESUME,
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
-    A_UPDATE, A_RESTART
+    A_UPDATE, A_RESTART,
+    A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -44,6 +46,11 @@ struct Ui {
     char update_lines[6][128];
     int nupdate, updating;                 /* updating: 1 wanted, 2 running, 3 nothing changed, 4 installed */
     bool restart;
+    Network nets[12];
+    int nnets, net, layer;                 /* net: the one being joined; layer: of the keys */
+    char pass[64];
+    int work;                              /* 1: look round, 2: join */
+    bool refused;
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
     Hits hits;
@@ -478,20 +485,144 @@ static void draw_contents(Ui *u) {
         btn(u, 376, 660, 120, 56, A_MORE, 0);
     }
 }
-static void toggle_row(Ui *u, float y, const char *name, int on, Action a) {
-    float w = T(u, 60, y + 4, 300, F_REGULAR, 24, 32, LEFT, 0, name);
-    dotted(u, 60 + w + 10, 364, y + 27);
-    float x[2] = {370, 424};
+static void device_row(Ui *u, float y, const char *name, const char *stands, Action a, int arg) {
+    float left = T(u, 60, y, 300, F_REGULAR, 24, 44, LEFT, 0, name);
+    float right = tw(u, F_ITALIC, 24, stands, 0);
+    dotted(u, 60 + left + 12, 476 - right - 12, y + 29);
+    T(u, 176, y, 300, F_ITALIC, 24, 44, RIGHT, 0, stands);
+    btn(u, 40, y - 10, 456, 64, a, arg);
+}
+#define TRACK_X 70           /* the brightness line */
+#define TRACK_W 396
+#define TRACK_Y 262
+/* One "name = value" from a block of the Kindle's answer, quoted or not. */
+static bool field(const char *from, const char *to, const char *name, char *out, size_t max) {
+    size_t n = strlen(name), k = 0;
+    for (const char *p = from; p + n < to; p++) {
+        if (strncmp(p, name, n) || (p > from && (isalnum((unsigned char)p[-1]) || p[-1] == '_')) || isalnum((unsigned char)p[n]) || p[n] == '_') continue;
+        p += n;
+        while (p < to && *p != '=' && *p != ':') p++;
+        if (p < to) p++;
+        while (p < to && *p == ' ') p++;
+        bool quoted = p < to && *p == '"';
+        for (p += quoted; p < to && k + 1 < max; p++) {
+            if (quoted && *p == '\\' && p + 1 < to) p++;
+            else if (quoted ? *p == '"' : *p == ',' || *p == '\n' || *p == '}') break;
+            out[k++] = *p;
+        }
+        while (!quoted && k && out[k - 1] == ' ') k--;
+        out[k] = 0;
+        return true;
+    }
+    out[0] = 0;
+    return false;
+}
+/* Blocks in braces, each with an essid. A name seen twice (two bands) is listed once. */
+int wifi_parse(const char *text, Network *out, int max) {
+    int n = 0;
+    for (const char *open = strchr(text, '{'); open && n < max; open = strchr(open + 1, '{')) {
+        const char *end = open + 1;
+        for (bool quoted = false; *end && (quoted || (*end != '}' && *end != '{')); end++) {
+            if (*end == '\\' && end[1]) end++;
+            else if (*end == '"') quoted = !quoted;
+        }
+        Network w = {0};
+        char v[64];
+        if (!field(open, end, "essid", w.ssid, sizeof w.ssid) || !w.ssid[0]) continue;
+        field(open, end, "key_mgmt", v, sizeof v);
+        w.secured = strstr(v, "WPA") || strstr(v, "WEP") || strstr(v, "PSK");
+        field(open, end, "secured", v, sizeof v);
+        if (!strcmp(v, "yes")) w.secured = true;
+        field(open, end, "known", v, sizeof v);
+        w.known = !strcmp(v, "yes");
+        int i = 0;
+        while (i < n && strcmp(out[i].ssid, w.ssid)) i++;
+        if (i == n) out[n++] = w;
+    }
+    return n;
+}
+bool ui_busy(const Ui *u) { return u->work != 0; }
+Refresh ui_work(Ui *u) {
+    Device *d = &u->cfg.dev;
+    int job = u->work;
+    u->work = 0;
+    if (!job) return R_NONE;
+    if (job == 2) {
+        u->refused = !d->join || !d->join(u->nets[u->net].ssid, u->nets[u->net].known ? NULL : u->pass);
+        memset(u->pass, 0, sizeof u->pass);
+    }
+    u->nnets = d->networks ? d->networks(u->nets, 12) : 0;
+    return R_PAGE;
+}
+/* One switch for the radio: off here is the Kindle's airplane mode. */
+static void draw_wifi(Ui *u) {
+    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
+    btn(u, 30, 0, 140, 66, A_DEVICE, 1);
+    T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Wi-Fi");
+    bool air = u->cfg.dev.airplane();
     const char *word[2] = {"on", "off"};
     for (int i = 0; i < 2; i++) {
-        float ww = T(u, x[i], y + 4, 52, F_REGULAR, 24, 32, CENTER, 0, word[i]);
-        if ((i == 0) == (on != 0)) box(u, x[i] + (52 - ww) / 2, y + 36, ww, 3, INK);
-        btn(u, x[i], y - 8, 54, 58, a, i == 0);
+        float x = 370 + i * 54;
+        float ww = T(u, x, 105, 52, F_REGULAR, 24, 32, CENTER, 0, word[i]);
+        if ((i == 0) == !air) box(u, x + (52 - ww) / 2, 137, ww, 3, INK);
+        btn(u, x, 93, 54, 58, A_RADIO, i == 0);
+    }
+    const char *says = air ? "Off. The world may wait." : u->work == 2 ? "Joining." : u->work ? "Looking for networks."
+        : u->refused ? "It would not let us in. Try again." : !u->nnets ? "No network in reach." : NULL;
+    if (says) T(u, 60, 154, 416, F_ITALIC, 22, 30, LEFT, 0, says);
+    for (int i = 0; !air && !u->work && i < u->nnets && i < 7; i++) {
+        float y = 204 + i * 56;
+        Network *w = &u->nets[i];
+        float wide = w->current ? 320 : 416;
+        T(u, 60, y, wide, F_REGULAR, 26, 44, LEFT, 0, fit(u, F_REGULAR, 26, 0, w->ssid, wide));
+        if (w->current) T(u, 376, y, 100, F_ITALIC, 22, 44, RIGHT, 0, "joined");
+        else btn(u, 50, y - 6, 436, 56, A_NETWORK, i);
+    }
+    if (!air && !u->work) {
+        float w = T(u, 60, 620, 416, F_REGULAR, 30, 0, LEFT, 0, "Look again");
+        box(u, 60, 660, w, 2, INK);
+        btn(u, 40, 600, 240, 80, A_LOOK, 0);
     }
 }
-#define TRACK_X 130          /* the brightness line */
-#define TRACK_W 276
-#define TRACK_Y 275
+static const char *const PASS_KEYS[3][3] = {
+    {"qwertyuiop", "asdfghjkl", "zxcvbnm"},
+    {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
+    {"1234567890", "-_.@#$%&*!?", "+=/:;,()'\""},
+};
+static void draw_join(Ui *u) {
+    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
+    btn(u, 30, 0, 140, 66, A_WIFI, 0);
+    T(u, 56, 96, 424, F_REGULAR, 34, 42, LEFT, 0, fit(u, F_REGULAR, 34, 0, u->nets[u->net].ssid, 424));
+    T(u, 56, 150, 424, F_ITALIC, 22, 30, LEFT, 0, "Its password, please.");
+    /* shown as typed: there is no other way to check it on this screen */
+    const char *p = u->pass;
+    while (*p && tw(u, F_REGULAR, 32, p, 0) > 414) p++;
+    float w = *p ? T(u, 56, 216, 424, F_REGULAR, 32, 44, LEFT, 0, p) : 0;
+    box(u, 56 + w + 4, 222, 2, 32, INK);
+    box(u, 56, 270, 424, 1, INK);
+    for (int r = 0; r < 3; r++) {
+        const char *keys = PASS_KEYS[u->layer][r];
+        int n = (int)strlen(keys);
+        float kw = n > 10 ? 47 : 52, left = (536 - n * kw) / 2, y = 470 + r * 62;
+        for (int i = 0; i < n; i++) {
+            char k[2] = {keys[i], 0};
+            T(u, left + i * kw, y, kw, F_REGULAR, 30, 62, CENTER, 0, k);
+            btn(u, left + i * kw, y, kw, 62, A_TYPE, (unsigned char)k[0]);
+        }
+    }
+    T(u, 56, 668, 90, F_ITALIC, 22, 40, LEFT, 0, u->layer == 1 ? "abc" : "ABC");
+    btn(u, 30, 664, 110, 50, A_LAYER, u->layer == 1 ? 0 : 1);
+    T(u, 150, 668, 90, F_ITALIC, 22, 40, CENTER, 0, u->layer == 2 ? "abc" : "123");
+    btn(u, 150, 664, 90, 50, A_LAYER, u->layer == 2 ? 0 : 2);
+    T(u, 250, 668, 90, F_REGULAR, 22, 40, CENTER, 0, "space");
+    btn(u, 250, 664, 90, 50, A_TYPE, ' ');
+    T(u, 344, 668, 70, F_REGULAR, 22, 40, CENTER, 0, "delete");
+    btn(u, 344, 664, 80, 50, A_ERASE, 0);
+    float jw = T(u, 420, 666, 60, F_REGULAR, 28, 40, RIGHT, 0, "Join");
+    box(u, 480 - jw, 704, jw, 2, INK);
+    btn(u, 426, 664, 90, 50, A_JOIN, 0);
+}
+
 bool ui_update_wanted(Ui *u) {
     if (u->updating != 1) return false;
     u->updating = 2;
@@ -518,29 +649,28 @@ static void draw_device(Ui *u) {
     if (u->under == S_READ) edges(u, fraction(u));
     T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
     btn(u, 30, 0, 140, 66, A_BACK, 0);
-    T(u, 0, 96, 536, F_REGULAR, 40, 50, CENTER, 0, "Device");
-    T(u, 0, 200, 536, F_REGULAR, 24, 44, CENTER, 0, "Brightness");
+    /* one left edge, as on the Wi-Fi and Update screens it leads to */
+    T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Device");
+    T(u, 60, 194, 416, F_REGULAR, 24, 44, LEFT, 0, "Brightness");
     float x = TRACK_X + TRACK_W * d->light() / 24.0f;
     box(u, TRACK_X, TRACK_Y, TRACK_W, 1, INK);
     box(u, TRACK_X, TRACK_Y - 1, x - TRACK_X, 3, INK);
     gfx_circle(u->c, (int)(x * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
-    T(u, 60, 260, 60, F_ITALIC, 22, 30, LEFT, 0, "dim");
-    T(u, 416, 260, 60, F_ITALIC, 22, 30, RIGHT, 0, "bright");
-    toggle_row(u, 378, "Dark mode", u->dark, A_DARK);
-    toggle_row(u, 450, "Airplane mode", d->airplane(), A_AIRPLANE);
-    T(u, 60, 522, 416, F_REGULAR, 24, 44, LEFT, 0, "Update");
-    btn(u, 40, 514, 456, 60, A_UPDATE, 0);
+    T(u, 60, 282, 80, F_ITALIC, 20, 26, LEFT, 0, "dim");
+    T(u, 396, 282, 80, F_ITALIC, 20, 26, RIGHT, 0, "bright");
+    /* three rows of one make: the name, then where it stands */
+    char number[80];
+    char *named = strchr(u->version, ' ');
+    if (named) snprintf(number, sizeof number, "%.*s, \xE2\x80\x9C%s\xE2\x80\x9D", (int)(named - u->version), u->version, named + 1);
+    else snprintf(number, sizeof number, "%s", u->version);
+    device_row(u, 366, "Dark mode", u->dark ? "on" : "off", A_DARK, !u->dark);
+    device_row(u, 430, "Wi-Fi", d->airplane() ? "off" : "on", A_WIFI, 0);
+    device_row(u, 494, "Update", number, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
         char pct[40];
         snprintf(pct, sizeof pct, d->charging() ? "charging, %d%%" : "battery %d%%", battery > 100 ? 100 : battery);
-        T(u, 0, 636, 536, F_ITALIC, 20, 26, CENTER, 0, pct);
-    }
-    char *name = strchr(u->version, ' ');
-    if (name) {
-        char s[80];
-        snprintf(s, sizeof s, "version %.*s, \xE2\x80\x9C%s\xE2\x80\x9D", (int)(name - u->version), u->version, name + 1);
-        T(u, 0, 668, 536, F_ITALIC, 20, 0, CENTER, 0, s);
+        T(u, 60, 650, 416, F_ITALIC, 20, 26, LEFT, 0, pct);
     }
 }
 
@@ -1330,6 +1460,8 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_DEVICE: draw_device(u); break;
     case S_DICT: draw_dict(u); break;
     case S_UPDATE: draw_update(u); break;
+    case S_WIFI: draw_wifi(u); break;
+    case S_JOIN: draw_join(u); break;
     case S_SLEEP: draw_sleep(u); break;
     }
     if (u->bar) draw_bar(u);
@@ -1413,6 +1545,19 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_DEVICE:
         if (!arg) u->under = u->screen == S_MENU ? S_READ : u->screen;     /* arg: back from updating */
         return go(u, S_DEVICE);
+    case A_WIFI:
+        if (u->screen == S_DEVICE) { u->nnets = 0; u->refused = false; u->work = u->cfg.dev.airplane() ? 0 : 1; }
+        memset(u->pass, 0, sizeof u->pass);
+        return go(u, S_WIFI);
+    case A_LOOK: u->refused = false; u->work = 1; return R_PAGE;
+    case A_NETWORK:
+        u->net = arg; u->layer = 0; u->refused = false; u->pass[0] = 0;
+        if (u->nets[arg].secured && !u->nets[arg].known) return go(u, S_JOIN);
+        u->work = 2; return R_PAGE;
+    case A_TYPE: { size_t n = strlen(u->pass); if (n + 1 < sizeof u->pass) { u->pass[n] = (char)arg; u->pass[n + 1] = 0; } return R_FAST; }
+    case A_ERASE: { size_t n = strlen(u->pass); if (n) u->pass[n - 1] = 0; return R_FAST; }
+    case A_LAYER: u->layer = arg; return R_PAGE;
+    case A_JOIN: if (strlen(u->pass) < 8) return R_NONE; u->work = 2; return go(u, S_WIFI);
     case A_UPDATE: u->nupdate = 0; u->updating = 1; return go(u, S_UPDATE);
     case A_RESTART: u->restart = u->quit = true; return R_NONE;
     case A_BAR_HIDE: return R_PAGE;
@@ -1430,7 +1575,11 @@ static Refresh act(Ui *u, Action a, int arg) {
         else if (u->screen == S_SECTION) u->section_page++;
         else u->view_page++;
         return R_PAGE;
-    case A_AIRPLANE: d->set_airplane(arg); return R_PAGE;
+    case A_RADIO:
+        if (arg == !d->airplane()) return R_NONE;
+        d->set_airplane(!arg);
+        u->nnets = 0; u->refused = false; u->work = arg;          /* on: look round at once */
+        return R_PAGE;
     case A_DARK: if (u->dark == (arg != 0)) return R_NONE; u->dark = arg; return R_FULL;
     default: return R_NONE;
     }
