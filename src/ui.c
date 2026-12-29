@@ -1090,7 +1090,12 @@ static void draw_dict(Ui *u) {
     dict_text(u, u->dict_page, true);
     turning(u, u->dict_page, u->dict_pages);
 }
-static bool french(const Ui *u) { return u->book->lang && !strncasecmp(u->book->lang, "fr", 2); }
+/* Judged by the chapter in hand; the book's own mark decides only when that is too short. */
+static bool french(const Ui *u) {
+    const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
+    int read = dict_french(ch->paras.d, ch->paras.n);
+    return read >= 0 ? read : u->book->lang && !strncasecmp(u->book->lang, "fr", 2);
+}
 /* The word under a point on the reading page, without punctuation. */
 static int word_at(Ui *u, int x, int y, char *out, int max) {
     Page pg = u->lay.pages.d[u->page];

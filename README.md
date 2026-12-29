@@ -38,7 +38,7 @@ so use it on a network you trust.
 An add-on, not part of the package. In the app, under **kindle**, press *add it*: the Mac downloads
 [XMLittré](https://github.com/funkypitt/xmlittre-data) and the word forms of
 [Lexique383](http://www.lexique.org), makes the dictionary and puts it on the Kindle (about 32 MB).
-In a book that says it is French, holding a word then looks it up in the Littré: the senses, with one
+In a French book (judged from the chapter you are reading, whatever the file says it is), holding a word then looks it up in the Littré: the senses, with one
 quotation for each. *aimaient*, *yeux* and *l’homme* find their headwords. The longest entries run to
 many pages. *take it off* removes it.
 

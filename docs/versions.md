@@ -96,5 +96,6 @@ The name is part of `VERSION`.
 | 0.59.2 | Gogol | Very large books: huge chapters in pieces, memory checked before opening |
 | 0.59.3 | Gogol | Pictures fitted to the screen on sending; a tap on top leaves the Device page |
 | 0.60 | Hugo | The Littré for French books, added from the companion app |
+| 0.60.1 | Hugo | French is recognised from the text, not only the book's mark |
 
 Next: I.

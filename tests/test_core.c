@@ -251,6 +251,25 @@ static void test_littre(void) {
     free(e.word);
 #undef FINDS
 }
+/* A book's mark is often missing or wrong: the words themselves say whether they are French. */
+static void test_french_text(void) {
+    char *fr[] = {"Il y avait en Westphalie, dans le ch\xc3\xa2teau de M. le baron, un jeune gar\xc3\xa7on \xc3\xa0 qui la nature "
+                  "avait donn\xc3\xa9 les m\xc5\x93urs les plus douces. Sa physionomie annon\xc3\xa7\x61it son \xc3\xa2me. Il avait le jugement "
+                  "assez droit, avec l\xe2\x80\x99" "esprit le plus simple ; c\xe2\x80\x99" "est, je crois, pour cette raison qu\xe2\x80\x99on le nommait Candide."};
+    char *en[] = {"It was the whiteness of the whale that above all things appalled me. But how can I hope to explain myself here; "
+                  "and yet, in some dim, random way, explain myself I must, else all these chapters might be naught. \x01Les Mis\xc3\xa9rables\x02 is a novel."};
+    char *es[] = {"En un lugar de la Mancha, de cuyo nombre no quiero acordarme, no ha mucho tiempo que viv\xc3\xad" "a un hidalgo de los "
+                  "de lanza en astillero, adarga antigua, roc\xc3\xadn flaco y galgo corredor. Una olla de algo m\xc3\xa1s vaca que carnero."};
+    char *de[] = {"Als Gregor Samsa eines Morgens aus unruhigen Tr\xc3\xa4umen erwachte, fand er sich in seinem Bett zu einem ungeheueren "
+                  "Ungeziefer verwandelt. Er lag auf seinem panzerartig harten R\xc3\xbc" "cken und sah, wenn er den Kopf ein wenig hob, seinen Bauch."};
+    char *few[] = {"Chapitre premier"};
+    OK(dict_french(fr, 1) == 1);
+    OK(dict_french(en, 1) == 0);
+    OK(dict_french(es, 1) == 0);
+    OK(dict_french(de, 1) == 0);
+    OK(dict_french(few, 1) == -1);
+    OK(dict_french(NULL, 0) == -1);
+}
 static int wifi, air, light = 12;
 static int gw(void) { return wifi; } static void sw(int v) { wifi = v; }
 static int ga(void) { return air; } static void sa(int v) { air = v; }
@@ -672,6 +691,7 @@ int main(int argc, char **argv) {
     test_library();
     test_dictionary();
     test_littre();
+    test_french_text();
     test_search();
     test_changed();
     test_ui(argv[1]);

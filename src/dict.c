@@ -233,3 +233,28 @@ Entry dict_lookup_fr(const char *dir, const char *word) {
     free(index);
     return e;
 }
+
+/* A book's own mark is often missing or wrong, so count the little words French cannot do without.
+   Those it shares with Spanish or Italian (de, la, le, que) are left out; a French page is about
+   one in five of the rest. */
+int dict_french(char *const *paras, int n) {
+    static const char *const little = " les des une et est dans qui elle pas avec au du je vous nous mais ses lui cette "
+                                      "\xc3\xa9tait il ce aux sont leur ";
+    int words = 0, hits = 0;
+    for (int i = 0; i < n && words < 600; i++)
+        for (const unsigned char *p = (const unsigned char *)paras[i]; *p && words < 600;) {
+            char w[24] = " ";
+            int len = 1;
+            while (*p < 0x80 ? isalpha(*p) != 0 : *p == 0xC3 && p[1]) {
+                int bytes = *p < 0x80 ? 1 : 2;
+                if (len + bytes < 22) { w[len] = (char)tolower(*p); if (bytes == 2) w[len + 1] = (char)p[1]; len += bytes; }
+                p += bytes;
+            }
+            if (len == 1) { p++; continue; }
+            w[len] = ' '; w[len + 1] = 0;
+            words++;
+            if (len > 2 && strstr(little, w)) hits++;
+        }
+    if (words < 30) return -1;
+    return hits * 100 >= words * 10;
+}
