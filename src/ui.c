@@ -4,6 +4,7 @@
 /* Every screen of the reader. Coordinates are those of the approved mockup
    (536 x 724) and are scaled to the panel, 2x on the Kindle. */
 #include "ui.h"
+#include "counts.h"
 #include "library.h"
 #include "layout.h"
 #include "dict.h"
@@ -194,10 +195,15 @@ static void split_title(const char *title, char *num, size_t nn, const char **re
     while (*q == ' ') q++;
     *rest = q;
 }
+static CountsKey counts_key(const Ui *u) {
+    return (CountsKey){u->cfg.data_dir, u->lib.books.d[u->cur].path, u->version, &u->style};
+}
 static void counted(Ui *u, int chapter, int pages) {
     if (u->chapter_pages.d[chapter] >= 0) return;
     u->chapter_pages.d[chapter] = pages;
-    u->uncounted--;
+    if (--u->uncounted) return;
+    CountsKey k = counts_key(u);
+    counts_save(&k, u->chapter_pages.d, u->chapter_pages.n);
 }
 static void load_layout(Ui *u, int chapter) {
     if (u->lay_chapter == chapter) return;
@@ -324,6 +330,13 @@ static bool open_book(Ui *u, int index) {
         u->chapter_pages.n = 0;
         for (int i = 0; i < bk->chapters.n; i++) PUSH(u->chapter_pages, -1);
         u->uncounted = bk->chapters.n;
+        CountsKey k = counts_key(u);
+        int *saved = xrealloc(NULL, (size_t)bk->chapters.n * sizeof *saved);
+        if (counts_load(&k, saved, bk->chapters.n)) {
+            memcpy(u->chapter_pages.d, saved, (size_t)bk->chapters.n * sizeof *saved);
+            u->uncounted = 0;
+        }
+        free(saved);
         LBook *b = current(u);
         if (!b->opened) b->chapter = bk->start;
         int ch = b->chapter >= 0 && b->chapter < bk->chapters.n ? b->chapter : 0;

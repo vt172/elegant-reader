@@ -628,6 +628,18 @@ static void test_counting(const Config *cfg, Canvas *c) {
     ui_free(u);
     free(full); free(early);
 
+    count_setup(cfg, "moby.epub", 2);                         /* counted once, then remembered */
+    u = count_open(c); count_all(u); ui_free(u);
+    was = progress(cfg);
+    u = count_open(c);
+    OK(!ui_counting(u) && progress(cfg).pages == was.pages);
+    ui_free(u);
+    snprintf(path, sizeof path, "%s/size.txt", count_data);
+    write_file(path, "28\n");
+    u = count_open(c);
+    OK(ui_counting(u));
+    ui_free(u);
+
     count_setup(cfg, "frankenstein.epub", -1);                /* one chapter: nothing left to count */
     u = count_open(c);
     OK(!ui_counting(u) && progress(cfg).pages > 0);
