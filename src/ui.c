@@ -1154,23 +1154,11 @@ static const char *author_line(Ui *u, const LBook *b) {
     return own ? own : "";
 }
 
-/* A centred title that wraps is set in lines of like length, leaving no word on its own. */
-static int balanced(Ui *u, const char *title, float size, float max, char out[][200], int most) {
-    int k = title_lines(u, title, F_REGULAR, size, max, out, most);
-    for (float w = max - 12; k > 1 && w > max / 2; w -= 12) {
-        char tried[3][200];
-        if (title_lines(u, title, F_REGULAR, size, w, tried, most) != k || strstr(tried[k - 1], "\xE2\x80\xA6")) break;
-        memcpy(out, tried, sizeof tried[0] * (size_t)k);
-    }
-    return k;
-}
 /* Writers and sections keep four equal places between long rules, so the page has one beat whatever is
    on it. Three sizes only: the heading, the titles, and everything that is about them. Each
    place holds its lines in its middle, close to one another and well clear of the rules. */
 #define PLACE_Y 172
-#define PLACE_H 121
 #define ABOUT 22
-#define GROUP_TITLE 28
 /* A list of books, by title or by when you read them, is a catalogue: close set, every title
    the same size. A long one takes a second line rather than shrink. */
 #define LIST_SIZE 19
@@ -1232,43 +1220,42 @@ static int author_list(Ui *u, LBook **v, const int *first, const int *count, int
     if (m) box(u, 48, y, 440, 1, INK);
     return pages;
 }
-/* A writer or a section: the name, your line about it, then as many titles as one line holds. */
-static void one_group(Ui *u, float y, const char *name, const char *line, LBook **books, int n, Action does, int arg) {
-    char caps[256], lines[3][200], more[40] = "";
-    const char *t[8];
-    float w[8], total = 0, size = GROUP_TITLE;
-    int k = 0, rows = 0;
-    bool said = line && *line;
-    for (; k < n && k < 8; k++) {
-        t[k] = lib_shown(books[k]->title);
-        w[k] = tw(u, F_REGULAR, GROUP_TITLE, t[k], 0);
-        if (total + w[k] + (k ? 36 : 0) > 430) break;
-        total += w[k] + (k ? 36 : 0);
+/* The sections, set the same way: the name, your line about it, the number of books. */
+static int section_row(Ui *u, float y, int i, LBook **v, int n, bool draw) {
+    const Section *sec = &u->lib.sections.d[i];
+    bool said = sec->line && *sec->line;
+    int tall = said ? 76 : 54;
+    if (!draw) return tall;
+    int books = 0;
+    for (int t = 0; t < sec->titles.n; t++)
+        for (int b = 0; b < n; b++)
+            if (!strcasecmp(v[b]->title, sec->titles.d[t])) { books++; break; }
+    char caps[256], count[32];
+    upper(caps, sizeof caps, sec->name);
+    snprintf(count, sizeof count, books == 1 ? "1 book" : "%d books", books);
+    box(u, 48, y, 440, 1, INK);
+    T(u, 30, y + 5, 476, F_MEDIUM, LIST_SIZE, 26, CENTER, .12f, fit(u, F_MEDIUM, LIST_SIZE, .12f, caps, 430));
+    if (said) T(u, 30, y + 29, 476, F_ITALIC, 19, 22, CENTER, 0, fit(u, F_ITALIC, 19, 0, sec->line, 430));
+    T(u, 30, y + tall - 25, 476, F_REGULAR, 19, 22, CENTER, 0, count);
+    btn(u, 48, y + 2, 440, tall - 4, A_SECTION, i);
+    return tall;
+}
+static int section_list(Ui *u, LBook **v, int n, int *page) {
+    int m = u->lib.sections.n, *on = xrealloc(NULL, sizeof *on * (size_t)(m + 1)), pages = 0;
+    float y = 664;
+    for (int i = 0; i < m; i++) {
+        int tall = section_row(u, 0, i, v, n, false);
+        if (y + tall > 664) { pages++; y = PLACE_Y; }
+        on[i] = pages - 1;
+        y += tall;
     }
-    if (!k && n) { rows = balanced(u, t[0], size = 26, 430, lines, said ? 1 : 2); k = 1; }
-    else if (k) rows = 1;
-    if (n > k) snprintf(more, sizeof more, "%d more", n - k);
-    float lh = size + 5, tall = 42 + (said ? 26 : 0) + rows * lh, top = y + (PLACE_H - tall) / 2;
-    upper(caps, sizeof caps, name);
-    float room = *more ? 300 : 430, cap = shrink(u, F_MEDIUM, 29, 20, .1f, caps, room);
-    T(u, 48, top, 440, F_MEDIUM, cap, 38, CENTER, .1f, fit(u, F_MEDIUM, cap, .1f, caps, room));
-    if (*more) T(u, 408, top + 6, 80, F_ITALIC, 19, 28, RIGHT, 0, more);
-    float at = top + 38;
-    if (!said) at += 4;
-    if (said) { T(u, 48, at, 440, F_ITALIC, ABOUT, 26, CENTER, 0, fit(u, F_ITALIC, ABOUT, 0, line, 430)); at += 30; }
-    btn(u, 48, y + 4, 440, at - y - 4, does, arg);
-    if (total) {
-        float x = 268 - total / 2;
-        for (int i = 0; i < k; i++) {
-            if (i) { T(u, x, at, 36, F_REGULAR, GROUP_TITLE, lh, CENTER, 0, "\xC2\xB7"); x += 36; }
-            T(u, x, at, w[i], F_REGULAR, GROUP_TITLE, lh, LEFT, 0, t[i]);
-            btn(u, x - 8, at - 2, w[i] + 16, lh + 4, A_OPEN, book_index(u, books[i]));
-            x += w[i];
-        }
-    } else if (rows) {
-        for (int l = 0; l < rows; l++) T(u, 48, at + l * lh, 440, F_REGULAR, size, lh, CENTER, 0, lines[l]);
-        btn(u, 48, at, 440, rows * lh, A_OPEN, book_index(u, books[0]));
-    }
+    pages = clamp_page(page, pages);
+    y = PLACE_Y;
+    for (int i = 0; i < m; i++)
+        if (on[i] == *page) y += section_row(u, y, i, v, n, true);
+    if (m) box(u, 48, y, 440, 1, INK);
+    free(on);
+    return pages;
 }
 static void draw_all(Ui *u) {
     int n, m = 0;
@@ -1276,33 +1263,19 @@ static void draw_all(Ui *u) {
     all_frame(u);
     bool books = u->view == V_RECENT || u->view == V_TITLE, authors = u->view == V_AUTHOR;
     int *first = xrealloc(NULL, sizeof *first * (size_t)(n + 1)), *count = xrealloc(NULL, sizeof *count * (size_t)(n + 1));
-    LBook **held = xrealloc(NULL, sizeof *held * (size_t)(n + 1));
     for (int i = 0; authors && i < n; m++) {
         first[m] = i;
         while (i < n && !strcmp(v[i]->by, v[first[m]]->by)) i++;
         count[m] = i - first[m];
     }
-    if (!authors) m = books ? n : u->lib.sections.n;
-    if (!books && !authors && !m) {
+    if (!books && !authors && !u->lib.sections.n) {
         T(u, 0, 330, 536, F_ITALIC, 24, 0, CENTER, 0, "No sections yet.");
         T(u, 0, 370, 536, F_REGULAR, 20, 0, CENTER, 0, "Write them on your computer, in sections.txt.");
     }
-    bool grouped = !books && !authors;                        /* sections keep their four to a page */
     int pages = books ? title_list(u, v, n, &u->view_page, true)
-              : authors ? author_list(u, v, first, count, m, &u->view_page) : clamp_page(&u->view_page, (m + 3) / 4);
-    for (int i = u->view_page * 4, r = 0; grouped && i < m && r < 4; i++, r++) {
-        float y = PLACE_Y + r * PLACE_H;
-        box(u, 48, y, 440, 1, INK);
-        Section *sec = &u->lib.sections.d[i];
-        int k = 0;                                        /* in the order the file gives them */
-        for (int t = 0; t < sec->titles.n; t++)
-            for (int b = 0; b < n && k < n; b++)
-                if (!strcasecmp(v[b]->title, sec->titles.d[t])) { held[k++] = v[b]; break; }
-        one_group(u, y, sec->name, sec->line, held, k, A_SECTION, i);
-    }
-    if (m && grouped) box(u, 48, PLACE_Y + 4 * PLACE_H, 440, 1, INK);
+              : authors ? author_list(u, v, first, count, m, &u->view_page) : section_list(u, v, n, &u->view_page);
     turning(u, u->view_page, pages);
-    free(first); free(count); free(held); free(v);
+    free(first); free(count); free(v);
 }
 
 /* One section on its own: every book in it, by title. */
