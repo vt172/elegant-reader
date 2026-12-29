@@ -65,5 +65,6 @@ The name is part of `VERSION`.
 | 0.49 | Woolf | With nothing in focus, one sentence asks for books; tap to choose them or find one by name; a new page when there are none |
 | 0.49.1 | Woolf | Hold a book to mark it finished or take it out of focus, each with a short goodbye |
 | 0.50 | Xenophon | Long titles wrap; book lists are title and author on one margin, with no rules or status; one author name; the top menu no longer clips the page |
+| 0.51 | Yeats | All books is set on long rules again, with larger titles and names, a close-set title list and no reading status |
 
-Next: Y.
+Next: Z.

@@ -271,8 +271,8 @@ static void test_many_by_one(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(&many);
     ui_draw(u, c);
     tap(u, c, 180, 670); tap(u, c, 210, 130);                 /* all books, by author */
-    for (int top = 296; top <= 662; top += 122) OK(blank(c, top - 3, top + 6));    /* no block runs into the next */
-    OK(blank(c, 712, 724));                                   /* nor below the page number */
+    OK(blank(c, 674, 684));                                   /* nothing runs into the page number */
+    OK(blank(c, 716, 724));                                   /* nor below it */
     tap(u, c, 268, 190); tap(u, c, 268, 690);                 /* the author's own page, and its second */
     tap(u, c, 440, 40); tap(u, c, 268, 190); tap(u, c, 268, 200);   /* back, in again, and open a book */
     ui_free(u);
