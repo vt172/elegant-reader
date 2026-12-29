@@ -1,5 +1,9 @@
 #include "dict.h"
 #include <strings.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static long b64(const char *s, const char *end) {
     static const char *a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -123,4 +127,150 @@ Entry dict_lookup(const char *dir, const char *word) {
     if (f) fclose(f);
     free(index);
     return e;
+}
+
+/* ---- French: the Littré ---- */
+/* A file as memory, so that a search reads only the few pages it lands on; NULL if absent or empty. */
+static const char *map_file(const char *path, size_t *len) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return NULL;
+    struct stat st;
+    void *m = !fstat(fd, &st) && st.st_size > 0 ? mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+    close(fd);
+    if (m == MAP_FAILED) return NULL;
+    *len = (size_t)st.st_size;
+    return m;
+}
+static void unmap(const char *m, size_t len) { if (m) munmap((void *)m, len); }
+/* The line "key TAB rest" in a file sorted by key; returns a copy of rest. */
+static char *line_of(const char *d, size_t len, const char *key) {
+    size_t kl = strlen(key), lo = 0, hi = len;
+    while (lo < hi) {
+        size_t at = lo + (hi - lo) / 2;
+        while (at > lo && d[at - 1] != '\n') at--;
+        const char *nl = memchr(d + at, '\n', len - at), *end = nl ? nl : d + len;
+        const char *tab = memchr(d + at, '\t', (size_t)(end - (d + at)));
+        size_t n = tab ? (size_t)(tab - (d + at)) : (size_t)(end - (d + at));
+        int c = memcmp(d + at, key, n < kl ? n : kl);
+        if (!c) c = n < kl ? -1 : n > kl;
+        if (!c) return tab ? xstrndup(tab + 1, (size_t)(end - tab - 1)) : NULL;
+        if (c < 0) lo = (size_t)(end - d) + 1; else hi = at;
+    }
+    return NULL;
+}
+/* Lower case, accented letters too, and a plain apostrophe; punctuation at either end is dropped. */
+static void fold(const char *s, char *out, int max) {
+    int n = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && n < max - 4;) {
+        if (p[0] == 0xE2 && p[1] == 0x80 && p[2] == 0x99) { out[n++] = '\''; p += 3; }
+        else if (p[0] == 0xE2 && p[1]) { p += 3; }                      /* dashes, quotation marks */
+        else if (p[0] == 0xC2 && p[1]) { p += 2; }                      /* guillemets, hard spaces */
+        else if (p[0] == 0xC3 && p[1]) {
+            out[n++] = (char)0xC3;
+            out[n++] = (char)(p[1] >= 0x80 && p[1] <= 0x9E && p[1] != 0x97 ? p[1] + 0x20 : p[1]);
+            p += 2;
+        } else if (p[0] == 0xC5 && p[1] == 0x92) { out[n++] = (char)0xC5; out[n++] = (char)0x93; p += 2; }
+        else if (*p < 0x80) { if (isalpha(*p) || ((*p == '-' || *p == '\'') && n)) out[n++] = (char)tolower(*p); p++; }
+        else out[n++] = (char)*p++;
+    }
+    while (n && (out[n - 1] == '-' || out[n - 1] == '\'')) n--;
+    out[n] = 0;
+}
+typedef struct { const char *index, *forms; size_t ilen, flen; FILE *dict; } Littre;
+static void add_head(const Littre *l, const char *head, Entry *e, Str *out) {
+    char *at = line_of(l->index, l->ilen, head);
+    if (!at) return;
+    long off, n;
+    if (sscanf(at, "%ld\t%ld", &off, &n) == 2 && n > 0 && n < 400000) {
+        char *t = xrealloc(NULL, (size_t)n);
+        if (!fseek(l->dict, off, SEEK_SET) && fread(t, 1, (size_t)n, l->dict) == (size_t)n) {
+            if (!e->word) e->word = xstrdup(head);
+            else { str_add(out, "\x03", 1); str_add(out, head, strlen(head)); str_add(out, "\n", 1); }
+            str_add(out, t, (int)n);
+        }
+        free(t);
+    }
+    free(at);
+}
+/* What the word is a form of, commonest first, then the headword spelt just so. */
+static bool gather(const Littre *l, const char *word, Entry *e, Str *out) {
+    char *forms = l->forms ? line_of(l->forms, l->flen, word) : NULL;
+    bool own = false;
+    int shown = 0;
+    for (char *h = forms, *next; h && shown < 3; h = next, shown++) {
+        next = strchr(h, '\t');
+        if (next) *next++ = 0;
+        if (!strcmp(h, word)) own = true;
+        add_head(l, h, e, out);
+    }
+    if (!own) add_head(l, word, e, out);
+    free(forms);
+    return e->word != NULL;
+}
+/* The word, then without an elided article or pronoun: l'homme, qu'il, jusqu'ici. */
+static bool gather_elided(const Littre *l, const char *word, Entry *e, Str *out) {
+    if (gather(l, word, e, out)) return true;
+    static const char *const elided[] = {"l'", "d'", "j'", "m'", "t'", "s'", "c'", "n'", "qu'", "lorsqu'",
+                                         "puisqu'", "jusqu'", "quoiqu'"};
+    for (size_t i = 0; i < sizeof elided / sizeof *elided; i++) {
+        size_t n = strlen(elided[i]);
+        if (!strncmp(word, elided[i], n) && word[n]) return gather(l, word + n, e, out);
+    }
+    return false;
+}
+Entry dict_lookup_fr(const char *dir, const char *word) {
+    Entry e = {0};
+    Littre l = {0};
+    char path[1100];
+    snprintf(path, sizeof path, "%s/littre.index", dir);
+    const char *index = map_file(path, &l.ilen);
+    snprintf(path, sizeof path, "%s/littre.dict", dir);
+    l.dict = index ? fopen(path, "rb") : NULL;
+    if (l.dict) {
+        snprintf(path, sizeof path, "%s/littre.forms", dir);
+        const char *forms = map_file(path, &l.flen);
+        l.index = index; l.forms = forms;
+        char w[96];
+        fold(word, w, sizeof w);
+        Str out = {0};
+        if (!gather_elided(&l, w, &e, &out)) {
+            char *dash = strchr(w, '-');                    /* dit-il, donne-le-moi */
+            if (dash) {
+                char first[96];
+                snprintf(first, sizeof first, "%.*s", (int)(dash - w), w);
+                gather_elided(&l, first, &e, &out);
+            }
+        }
+        if (e.word) e.text = out.d;
+        else { e.word = xstrdup(w); free(out.d); }
+        fclose(l.dict);
+        unmap(forms, l.flen);
+    }
+    unmap(index, l.ilen);
+    return e;
+}
+
+/* A book's own mark is often missing or wrong, so count the little words French cannot do without.
+   Those it shares with Spanish or Italian (de, la, le, que) are left out; a French page is about
+   one in five of the rest. */
+int dict_french(char *const *paras, int n) {
+    static const char *const little = " les des une et est dans qui elle pas avec au du je vous nous mais ses lui cette "
+                                      "\xc3\xa9tait il ce aux sont leur ";
+    int words = 0, hits = 0;
+    for (int i = 0; i < n && words < 600; i++)
+        for (const unsigned char *p = (const unsigned char *)paras[i]; *p && words < 600;) {
+            char w[24] = " ";
+            int len = 1;
+            while (*p < 0x80 ? isalpha(*p) != 0 : *p == 0xC3 && p[1]) {
+                int bytes = *p < 0x80 ? 1 : 2;
+                if (len + bytes < 22) { w[len] = (char)tolower(*p); if (bytes == 2) w[len + 1] = (char)p[1]; len += bytes; }
+                p += bytes;
+            }
+            if (len == 1) { p++; continue; }
+            w[len] = ' '; w[len + 1] = 0;
+            words++;
+            if (len > 2 && strstr(little, w)) hits++;
+        }
+    if (words < 30) return -1;
+    return hits * 100 >= words * 10;
 }

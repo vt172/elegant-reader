@@ -13,9 +13,9 @@ static bool describe(const CountsKey *k, int chapters, char *path, size_t pmax, 
     for (const char *p = k->book_path; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
     snprintf(path, pmax, "%s/counts/%08x", k->data_dir, (unsigned)h);
     const Style *s = k->style;
-    int n = snprintf(head, hmax, "%d\t%s\t%lld\t%lld\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n",
+    int n = snprintf(head, hmax, "%d\t%s\t%lld\t%lld\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n",
                      COUNTS_FORMAT, k->version, k->size, k->mtime,
-                     s->px, s->line_h, s->width, s->indent, s->lines, s->first_lines, s->drop_px, s->end_lines,
+                     s->px, s->line_h, s->width, s->indent, s->lines, s->first_lines, s->drop_px, s->end_lines, s->note_px, s->note_line_h,
                      chapters, k->book_path);
     return n > 0 && (size_t)n < hmax;
 }

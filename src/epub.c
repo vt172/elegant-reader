@@ -2,9 +2,10 @@
 #include "epub.h"
 #include "zip.h"
 #include "text.h"
+#include "image.h"
 
 /* ---- a small forgiving XML scanner ---- */
-typedef struct { const char *p; char name[32]; const char *attrs, *attrs_end; bool close, selfclose; } Xml;
+typedef struct { const char *p; char name[32]; const char *attrs, *attrs_end, *at; bool close, selfclose; } Xml;
 
 static int xml_next(Xml *x, Str *textout) {   /* 1 = tag, 0 = end; text before the tag goes to textout */
     for (;;) {
@@ -24,6 +25,7 @@ static int xml_next(Xml *x, Str *textout) {   /* 1 = tag, 0 = end; text before t
         x->name[len] = 0;
         char *colon = strchr(x->name, ':');          /* drop namespace prefixes */
         if (colon) memmove(x->name, colon + 1, strlen(colon));
+        x->at = lt;
         x->attrs = n; x->attrs_end = gt; x->selfclose = gt[-1] == '/';
         return 1;
     }
@@ -52,7 +54,7 @@ static void decode(Str *out, const char *s, int n) {
                 if (*e == '#') cp = e[1] == 'x' ? strtoul(e + 2, NULL, 16) : strtoul(e + 1, NULL, 10);
                 else for (size_t k = 0; k < sizeof ent / sizeof *ent; k++)
                     if ((int)strlen(ent[k].n) == el && !memcmp(ent[k].n, e, el)) cp = ent[k].c;
-                if (cp > 2) { add_cp(out, cp); i = semi - s; continue; }
+                if (cp > PARA_MARKS) { add_cp(out, cp); i = semi - s; continue; }
             }
         }
         if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
@@ -179,6 +181,9 @@ typedef struct {
     Book *b; Str para, heading, sub; Chapter ch; int italic, in_heading, skip;
     char kind;                   /* 0, PARA_HEAD or PARA_QUOTE for the paragraph being read */
     bool at_start;               /* the next chapter pushed is where the book's text begins */
+    bool caption;                /* the paragraph being read is a picture's caption */
+    Zip *z;
+    const char *cover;           /* the cover's name, which is not an illustration */
 } Build;
 
 static bool is_block(const char *n) {
@@ -187,6 +192,15 @@ static bool is_block(const char *n) {
     return false;
 }
 static void end_para(Build *s) {
+    if (s->caption) {                              /* a caption joins the picture just before it */
+        char *t = trimmed(&s->para), **last = s->ch.paras.n ? &s->ch.paras.d[s->ch.paras.n - 1] : NULL;
+        if (*t && last && **last == PARA_IMAGE && !(*last)[1]) {
+            Str k = {0}; str_add(&k, *last, 1); str_add(&k, t, strlen(t));
+            free(*last); *last = k.d;
+            s->para.n = 0; s->para.d[0] = 0; s->kind = 0;
+        }
+        s->caption = false;
+    }
     char *p = trimmed(&s->para);
     bool visible = false;
     for (char *q = p; *q; q++) if ((unsigned char)*q > 2 && *q != ' ') visible = true;
@@ -200,13 +214,79 @@ static void end_para(Build *s) {
     s->para.n = 0; if (s->para.d) s->para.d[0] = 0;
     if (s->italic) str_add(&s->para, "\x01", 1);
 }
+/* The words of a heading, lower case, with "chapter" and its like left out, one space after each. */
+static void bare_words(const char *t, char *out, size_t max) {
+    size_t n = 0, start = 0;
+    for (;; t++) {
+        unsigned char c = *t;
+        if (isalnum(c) || (c >= 0x80 && c != 0xC2 && c != 0xE2)) { if (n + 2 < max) out[n++] = tolower(c); continue; }
+        if (c == 0xE2 && t[1] && t[2]) t += 2;                    /* curly quotes and dashes */
+        else if (c == 0xC2 && t[1]) t++;
+        else if (c && c < 0x20) continue;                         /* italics */
+        if (n > start) {
+            out[n] = 0;
+            if (!strcmp(out + start, "chapter") || !strcmp(out + start, "chap")) n = start;
+            else { out[n++] = ' '; start = n; }
+        }
+        if (!c) break;
+    }
+    out[n] = 0;
+}
+/* We draw a chapter's title ourselves, so a copy of it set as ordinary text at its head goes. */
+static void drop_echo(Chapter *ch) {
+    char title[300], said[300];
+    bare_words(ch->title, title, sizeof title);
+    int drop = 0;
+    bool matched[300] = {false};
+    while (drop < ch->paras.n && drop < 3) {
+        const char *p = ch->paras.d[drop];
+        if (*p == PARA_IMAGE || strchr(p, NOTE_OPEN) || strlen(p) > 160) break;
+        bare_words(p, said, sizeof said);
+        size_t l = strlen(said);
+        const char *at = title;
+        /* whole words of the title, not yet accounted for; an empty rest is the word "Chapter" alone */
+        while (l && (at = strstr(at, said)) && ((at > title && at[-1] != ' ') || matched[at - title])) at++;
+        if (l && !at) break;
+        if (l) memset(matched + (at - title), true, l);
+        drop++;
+    }
+    if (!drop || !*title) return;
+    for (int i = 0; i < drop; i++) free(ch->paras.d[i]);
+    memmove(ch->paras.d, ch->paras.d + drop, (size_t)(ch->paras.n - drop) * sizeof *ch->paras.d);
+    ch->paras.n -= drop;
+    for (int i = 0; i < ch->pics.n; i++) ch->pics.d[i].para -= drop;
+}
+/* A chapter past this is taken in pieces, so that no page ever needs the whole of it laid out. */
+#define CHAPTER_MOST 400000
+static void push_chapter(Book *b, Chapter *all) {
+    int para = 0, note = 0, pic = 0;
+    do {
+        Chapter c = {.title = xstrdup(all->title), .part = all->part, .opens = all->opens && !para, .cont = para > 0};
+        size_t held = 0;
+        int from = para;
+        for (; para < all->paras.n && (para == from || held < CHAPTER_MOST); para++) {
+            const char *p = all->paras.d[para];
+            held += strlen(p);
+            for (const char *q = p; *q; q++) if (*q == NOTE_OPEN && note < all->notes.n) { PUSH(c.notes, all->notes.d[note]); note++; }
+            for (; pic < all->pics.n && all->pics.d[pic].para == para; pic++) {
+                Picture moved = all->pics.d[pic];
+                moved.para -= from;
+                PUSH(c.pics, moved);
+            }
+            PUSH(c.paras, all->paras.d[para]);
+        }
+        PUSH(b->chapters, c);
+    } while (para < all->paras.n);
+    free(all->title); free(all->paras.d); free(all->notes.d); free(all->pics.d);
+}
 static void end_chapter(Build *s) {
     end_para(s);
     if (s->ch.paras.n) {
         if (!s->ch.title) s->ch.title = xstrdup(trimmed(&s->heading));
+        drop_echo(&s->ch);
         if (s->at_start) { s->b->start = s->b->chapters.n; s->at_start = false; }
-        PUSH(s->b->chapters, s->ch);
-    } else { free(s->ch.title); free(s->ch.paras.d); }
+        push_chapter(s->b, &s->ch);
+    } else { free(s->ch.title); free(s->ch.paras.d); free(s->ch.pics.d); free(s->ch.notes.d); }
     memset(&s->ch, 0, sizeof s->ch);
     s->heading.n = 0; if (s->heading.d) s->heading.d[0] = 0;
 }
@@ -240,7 +320,237 @@ static void begin_chapter(Build *s, TocList *toc, int i) {
     int h = toc->d[i].heads ? i : toc->d[i].parent;
     s->ch.part = h < 0 ? 0 : part_of(s->b, toc, h);
 }
-static void read_xhtml(Build *s, const char *file, const char *xml, TocList *toc) {
+/* ---- footnotes ---- */
+typedef struct {
+    int file, at, end;           /* the link in its file: from its < to past </a> */
+    int to, from, till;          /* the note's file and extent */
+    bool hide;                   /* the note is taken out of the running text */
+    char *id, *href, *mark;
+    Note note;
+} Ref;
+typedef VEC(Ref) Refs;
+typedef VEC(char *) Names;
+
+/* "[12]" -> "12"; NULL if this is not the look of a note's mark. */
+static char *mark_of(const char *t, bool *bracketed) {
+    while (*t == ' ') t++;
+    int n = strlen(t);
+    while (n && t[n - 1] == ' ') n--;
+    *bracketed = n > 2 && ((t[0] == '[' && t[n - 1] == ']') || (t[0] == '(' && t[n - 1] == ')') || (t[0] == '{' && t[n - 1] == '}'));
+    if (*bracketed) t++, n -= 2;
+    if (n < 1 || n > 9) return NULL;
+    bool digits = true, symbols = true, roman = n <= 6, letter = n == 1 && isalpha((unsigned char)*t);
+    for (int i = 0; i < n;) {
+        unsigned char c = t[i];
+        if (!isdigit(c)) digits = false;
+        if (!strchr("ivxl", c)) roman = false;
+        if (c == '*') i++;
+        else if (c == 0xC2 && ((unsigned char)t[i + 1] == 0xA7 || (unsigned char)t[i + 1] == 0xB6)) i += 2;
+        else if (c == 0xE2 && (unsigned char)t[i + 1] == 0x80 && ((unsigned char)t[i + 2] == 0xA0 || (unsigned char)t[i + 2] == 0xA1)) i += 3;
+        else symbols = false, i++;
+    }
+    return (digits && n <= 4) || symbols || roman || letter ? xstrndup(t, n) : NULL;
+}
+static bool noteish(const char *s) {
+    static const char *w[] = {"fn", "note", "ftn", "_edn", "foot"};
+    for (int i = 0; s && i < 5; i++) if (strcasestr(s, w[i])) return true;
+    return false;
+}
+/* The links in a file that call for a note. A link that opens its block is the way back, not there. */
+static void find_refs(Refs *refs, const char *name, int file, const char *xml) {
+    const char *body = strstr(xml, "<body");
+    Xml x = {.p = body ? body : xml};
+    Str text = {0};
+    bool said = false;                              /* has the block said anything yet */
+    int sup = 0;
+    for (;;) {
+        text.n = 0;
+        int more = xml_next(&x, &text);
+        for (int i = 0; i < text.n; i++) if (!isspace((unsigned char)text.d[i]) && !strchr("[(", text.d[i])) said = true;
+        if (!more) break;
+        if (is_block(x.name)) said = false;
+        else if (!strcmp(x.name, "sup") && !x.selfclose) sup += x.close ? -1 : 1;
+        if (strcmp(x.name, "a") || x.close || x.selfclose) continue;
+        char *href = attr(&x, "href"), *type = attr(&x, "epub:type"), *role = attr(&x, "role"), *cls = attr(&x, "class");
+        const char *hash = href ? strchr(href, '#') : NULL;
+        if (hash && hash[1] && !strstr(href, "://")) {
+            bool declared = (type && strstr(type, "noteref")) || (role && strstr(role, "noteref"));
+            int at = (int)(x.at - xml), inner_sup = 0;
+            Str in = {0}, t = {0}; str_add(&in, "", 0); str_add(&t, "", 0);
+            Xml y = x;
+            while (xml_next(&y, &in)) {
+                if (!strcmp(y.name, "sup")) inner_sup = 1;
+                if (!strcmp(y.name, "a") && y.close) break;
+            }
+            decode(&t, in.d, in.n);
+            bool bracketed;
+            char *mark = mark_of(t.d, &bracketed);
+            if (mark && (declared || (said && (sup > 0 || inner_sup || bracketed || !isalnum((unsigned char)*mark)
+                                               || noteish(hash + 1) || noteish(cls))))) {
+                Ref r = {.file = file, .at = at, .end = (int)(y.p - xml), .to = -1,
+                         .id = xstrdup(hash + 1), .href = hash == href ? xstrdup(name) : resolve(name, href), .mark = mark};
+                PUSH(*refs, r);
+                said = true;
+                x.p = y.p;
+            } else free(mark);
+            free(in.d); free(t.d);
+        }
+        free(href); free(type); free(role); free(cls);
+    }
+    free(text.d);
+}
+static bool holds_note(const char *n) {
+    return !strcmp(n, "p") || !strcmp(n, "div") || !strcmp(n, "li") || !strcmp(n, "aside") || !strcmp(n, "section")
+        || !strcmp(n, "blockquote") || !strcmp(n, "dd");
+}
+/* The paragraphs of the note between from and till, without the link back and its number. */
+static void read_note(Note *note, const char *xml, int from, int till, const char *mark) {
+    Xml x = {.p = xml + from};
+    Str raw = {0}, para = {0};
+    str_add(&para, "", 0);
+    int italic = 0;
+    for (;;) {
+        raw.n = 0;
+        int more = xml_next(&x, &raw);
+        bool past = !more || x.at - xml >= till;
+        int n = raw.n;
+        if (raw.n && raw.d + 0) {
+            /* the last stretch may run on past the note's end */
+            const char *end = more ? x.at : x.p;
+            if (end - xml > till) n -= (int)(end - xml) - till;
+        }
+        if (n > 0) decode(&para, raw.d, n);
+        if (!past && !strcmp(x.name, "a") && !x.close && !x.selfclose && !para.d[strspn(para.d, " [(")]) {
+            Str in = {0}, t = {0}; str_add(&in, "", 0); str_add(&t, "", 0);
+            Xml y = x;
+            while (xml_next(&y, &in)) if (!strcmp(y.name, "a") && y.close) break;
+            decode(&t, in.d, in.n);
+            bool b;
+            char *m = mark_of(t.d, &b);
+            if (m) x.p = y.p;                        /* the way back */
+            free(m); free(in.d); free(t.d);
+            continue;
+        }
+        if (!past && (!strcmp(x.name, "i") || !strcmp(x.name, "em") || !strcmp(x.name, "cite"))) {
+            if (!x.close && !x.selfclose && !italic++) str_add(&para, "\x01", 1);
+            else if (x.close && italic && !--italic) str_add(&para, "\x02", 1);
+        }
+        if (past || is_block(x.name)) {
+            char *t = trimmed(&para);
+            if (!note->paras.n) {                    /* "12. " or "[12] " at its head says nothing new */
+                char *q = t;
+                while (*q == 1 || *q == ' ' || *q == '[' || *q == '(') q++;
+                size_t l = strlen(mark);
+                if (!strncmp(q, mark, l) && (!isalnum((unsigned char)q[l]) || !isdigit((unsigned char)*mark))) {
+                    q += l;
+                    while (*q && strchr(" .:)]", *q)) q++;
+                    bool was_italic = *t == 1;
+                    memmove(t + was_italic, q, strlen(q) + 1);
+                }
+            }
+            bool visible = false;
+            for (char *q = t; *q; q++) if ((unsigned char)*q > PARA_MARKS && *q != ' ' && !strchr("[]().", *q)) visible = true;
+            if (visible) PUSH(note->paras, xstrdup(t));
+            para.n = 0; para.d[0] = 0;
+            if (italic) str_add(&para, "\x01", 1);
+        }
+        if (past) break;
+    }
+    free(raw.d); free(para.d);
+}
+/* Where a reference's note is, and what it says. */
+static void find_note(Ref *r, const char *xml) {
+    const char *body = strstr(xml, "<body");
+    Xml x = {.p = body ? body : xml};
+    int block = -1;
+    char bname[32] = "";
+    bool apart = false;
+    while (xml_next(&x, NULL)) {
+        if (x.close) continue;
+        if (holds_note(x.name)) { block = (int)(x.at - xml); memcpy(bname, x.name, 32); }
+        char *id = attr(&x, "id");
+        if (!id) id = attr(&x, "name");
+        bool it = id && !strcmp(id, r->id);
+        free(id);
+        if (!it) continue;
+        if (block < 0) return;
+        char *type = attr(&x, "epub:type");
+        apart = type && (strstr(type, "footnote") || strstr(type, "rearnote") || strstr(type, "endnote"));
+        free(type);
+        /* to the end of the block; if it holds nothing but the anchor, on to the next */
+        Xml y = {.p = xml + block};
+        int depth = 0, tries = 0;
+        while (xml_next(&y, NULL)) {
+            if (y.name[0] == 'h' && isdigit((unsigned char)y.name[1])) return;     /* a chapter, not a note */
+            if (strcmp(y.name, bname) || y.selfclose) continue;
+            depth += y.close ? -1 : 1;
+            if (depth) continue;
+            int till = (int)(y.p - xml);
+            if (till - block > 20000) return;
+            read_note(&r->note, xml, block, till, r->mark);
+            if (r->note.paras.n || tries++) { r->from = block; r->till = till; break; }
+            while (xml_next(&y, NULL) && (y.close || !holds_note(y.name))) {}
+            if (!y.name[0] || y.close) return;
+            memcpy(bname, y.name, 32);
+            y.p = y.at;
+        }
+        r->hide = apart;
+        return;
+    }
+}
+/* Every note the book calls for, read before the text is. */
+static void gather_notes(Zip *z, const Names *files, Refs *refs) {
+    for (int i = 0; i < files->n; i++) {
+        char *data = zip_read(z, files->d[i], NULL);
+        if (data) find_refs(refs, files->d[i], i, data);
+        free(data);
+    }
+    char *data = NULL, *open = NULL;
+    for (int k = 0; k < refs->n; k++) {
+        Ref *r = &refs->d[k];
+        if (!open || strcmp(open, r->href)) {
+            free(data); free(open);
+            open = xstrdup(r->href);
+            data = zip_read(z, open, NULL);
+        }
+        for (int i = 0; i < files->n; i++) if (!strcmp(files->d[i], r->href)) r->to = i;
+        if (data) find_note(r, data);
+        if (!r->note.paras.n) continue;
+        if (r->to == r->file) {
+            r->hide = true;
+            /* a "note" holding its own mark is no note at all */
+            if (r->at >= r->from && r->at < r->till) {
+                for (int i = 0; i < r->note.paras.n; i++) free(r->note.paras.d[i]);
+                free(r->note.paras.d);
+                memset(&r->note, 0, sizeof r->note);
+                r->hide = false;
+            }
+        }
+    }
+    free(data); free(open);
+}
+
+/* ---- pictures ---- */
+static void add_picture(Build *s, const char *file, const char *src) {
+    if (!src || strstr(src, "://") || !strncmp(src, "data:", 5)) return;
+    char *name = resolve(file, src), *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    size_t len;
+    char *data = strcasestr(base, "cover") || (s->cover && !strcmp(s->cover, name)) ? NULL : zip_read(s->z, name, &len);
+    int w, h;
+    /* ornaments, rules and publishers' marks are smaller than this */
+    if (data && image_size(data, len, &w, &h) && w >= 120 && h >= 100) {
+        end_para(s);
+        char mark[2] = {PARA_IMAGE, 0};
+        Picture p = {name, w, h, s->ch.paras.n};
+        PUSH(s->ch.pics, p);
+        PUSH(s->ch.paras, xstrdup(mark));
+        name = NULL;
+    }
+    free(data); free(name);
+}
+
+static void read_xhtml(Build *s, const char *file, int number, const char *xml, TocList *toc, const Refs *refs) {
     const char *body = strstr(xml, "<body");
     Xml x = {.p = body ? body : xml};
     /* a contents entry without a fragment starts a chapter at the top of its file */
@@ -255,6 +565,38 @@ static void read_xhtml(Build *s, const char *file, const char *xml, TocList *toc
         if (!s->skip && raw.n) decode(s->in_heading == 1 ? &s->heading : s->in_heading == 2 ? &s->sub : &s->para, raw.d, raw.n);
         if (!more) break;
         const char *n = x.name;
+        int at = (int)(x.at - xml);
+        const Ref *mark = NULL;
+        bool hidden = false;
+        for (int i = 0; i < refs->n; i++) {
+            const Ref *r = &refs->d[i];
+            if (!r->note.paras.n) continue;
+            if (r->hide && r->to == number && r->from == at) { x.p = xml + r->till; hidden = true; break; }
+            if (r->file == number && r->at == at) mark = r;
+        }
+        if (hidden) continue;
+        if (mark && !s->skip && !s->in_heading) {
+            Note copy = {xstrdup(mark->mark), {0}};
+            for (int i = 0; i < mark->note.paras.n; i++) PUSH(copy.paras, xstrdup(mark->note.paras.d[i]));
+            PUSH(s->ch.notes, copy);
+            while (s->para.n && s->para.d[s->para.n - 1] == ' ') s->para.d[--s->para.n] = 0;   /* it hugs its word */
+            char o = NOTE_OPEN, c = NOTE_CLOSE;
+            str_add(&s->para, &o, 1); str_add(&s->para, mark->mark, strlen(mark->mark)); str_add(&s->para, &c, 1);
+            x.p = xml + mark->end;
+            continue;
+        }
+        if ((!strcmp(n, "img") || !strcmp(n, "image")) && !x.close && !s->skip && !s->in_heading) {
+            char *src = attr(&x, !strcmp(n, "img") ? "src" : "xlink:href");
+            if (!src && !strcmp(n, "image")) src = attr(&x, "href");
+            add_picture(s, file, src);
+            free(src);
+            continue;
+        }
+        if (!strcmp(n, "figcaption")) {
+            end_para(s);
+            if (!x.close) s->caption = true;
+            continue;
+        }
         if (!strcmp(n, "script") || !strcmp(n, "style") || !strcmp(n, "table")) {
             if (!x.selfclose) s->skip += x.close ? -1 : 1;
             continue;
@@ -288,6 +630,7 @@ static void read_xhtml(Build *s, const char *file, const char *xml, TocList *toc
                 if (!x.close && !x.selfclose && strcmp(n, "br")) {
                     char *class = attr(&x, "class");
                     s->kind = kind_of(class);
+                    if (class && strcasestr(class, "caption")) s->caption = true;
                     free(class);
                 }
             }
@@ -320,6 +663,7 @@ Book *epub_open(const char *path, bool metadata_only) {
         if (x.close) continue;
         if (!strcmp(x.name, "title") && !b->title) want = &b->title;
         else if (!strcmp(x.name, "creator") && !b->author) want = &b->author;
+        else if (!strcmp(x.name, "language") && !b->lang) want = &b->lang;
         else if (!strcmp(x.name, "reference")) {          /* the guide says where the text starts */
             char *type = attr(&x, "type"), *href = attr(&x, "href");
             if (type && href && !strcmp(type, "text") && !start) start = resolve(opfname, href);
@@ -353,7 +697,23 @@ Book *epub_open(const char *path, bool metadata_only) {
             if (data) read_ncx(&toc, name, data);
             free(data); free(name);
         }
-    Build s = {.b = b};
+    Build s = {.b = b, .z = z};
+    Names files = {0};
+    Refs refs = {0};
+    char *cover = NULL;
+    for (int i = 0; i < items.n; i++)
+        if (items.d[i].href && items.d[i].props && strstr(items.d[i].props, "cover-image")) {
+            cover = resolve(opfname, items.d[i].href);
+            break;
+        }
+    s.cover = cover;
+    for (int k = 0; k < spine.n; k++)
+        for (int i = 0; i < items.n; i++) {
+            if (!items.d[i].id || !items.d[i].href || strcmp(items.d[i].id, spine.d[k])) continue;
+            if (!items.d[i].props || !strstr(items.d[i].props, "nav")) PUSH(files, resolve(opfname, items.d[i].href));
+            break;
+        }
+    gather_notes(z, &files, &refs);
     for (int k = 0; k < spine.n; k++)
         for (int i = 0; i < items.n; i++) {
             if (!items.d[i].id || !items.d[i].href || strcmp(items.d[i].id, spine.d[k])) continue;
@@ -362,12 +722,21 @@ Book *epub_open(const char *path, bool metadata_only) {
             /* without a contents list, each file is a chapter */
             if (!toc.n) end_chapter(&s);
             if (start && !strcmp(start, name)) { end_chapter(&s); s.at_start = true; }
-            if (data) read_xhtml(&s, name, data, &toc);
+            int number = -1;
+            for (int f = 0; f < files.n && number < 0; f++) if (!strcmp(files.d[f], name)) number = f;
+            if (data) read_xhtml(&s, name, number, data, &toc, &refs);
             free(data); free(name);
             break;
         }
     end_chapter(&s);
     free(s.para.d); free(s.heading.d); free(s.sub.d);
+    for (int i = 0; i < refs.n; i++) {
+        Ref *r = &refs.d[i];
+        for (int k = 0; k < r->note.paras.n; k++) free(r->note.paras.d[k]);
+        free(r->note.paras.d); free(r->id); free(r->href); free(r->mark);
+    }
+    for (int i = 0; i < files.n; i++) free(files.d[i]);
+    free(refs.d); free(files.d); free(cover);
     /* no guide: look for the usual first chapter */
     for (int i = 0; !b->start && i < b->chapters.n; i++) {
         const char *t = b->chapters.d[i].title;
@@ -386,10 +755,17 @@ out:
 void epub_free(Book *b) {
     if (!b) return;
     for (int i = 0; i < b->chapters.n; i++) {
+        Chapter *c = &b->chapters.d[i];
+        for (int j = 0; j < c->pics.n; j++) free(c->pics.d[j].name);
+        for (int j = 0; j < c->notes.n; j++) {
+            for (int k = 0; k < c->notes.d[j].paras.n; k++) free(c->notes.d[j].paras.d[k]);
+            free(c->notes.d[j].paras.d); free(c->notes.d[j].mark);
+        }
+        free(c->pics.d); free(c->notes.d);
         for (int j = 0; j < b->chapters.d[i].paras.n; j++) free(b->chapters.d[i].paras.d[j]);
         free(b->chapters.d[i].paras.d); free(b->chapters.d[i].title);
     }
     free(b->chapters.d); for (int i = 0; i < b->parts.n; i++) free(b->parts.d[i]);
     free(b->parts.d);
-    free(b->title); free(b->author); free(b);
+    free(b->title); free(b->author); free(b->lang); free(b);
 }

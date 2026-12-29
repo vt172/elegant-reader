@@ -2,6 +2,9 @@
 import difflib
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 import posixpath
 import re
 import time
@@ -177,6 +180,65 @@ def rewrite_epub(source, target, title, author):
             raise ValueError("the new file is damaged")
 
 
+# ---- pictures no bigger than the screen ----
+SCREEN = (1072, 1448)
+
+
+def picture_size(data):
+    """Width and height of a PNG or JPEG, from its header; None for anything else."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:2] != b"\xff\xd8":
+        return None
+    at = 2
+    while at + 9 < len(data) and data[at] == 0xFF:
+        kind = data[at + 1]
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+        at += 2 + int.from_bytes(data[at + 2:at + 4], "big")
+    return None
+
+
+def _sips(data, suffix, longest):
+    """The Mac's own image tool; None where there is none."""
+    if not shutil.which("sips"):
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        source, target = os.path.join(d, "in" + suffix), os.path.join(d, "out" + suffix)
+        with open(source, "wb") as f:
+            f.write(data)
+        done = subprocess.run(["sips", "-Z", str(longest), source, "--out", target], capture_output=True, timeout=60)
+        if done.returncode or not os.path.exists(target):
+            return None
+        with open(target, "rb") as f:
+            return f.read()
+
+
+def shrink_pictures(source, target, resize=_sips):
+    """A copy of the book whose pictures fit the screen. False, and no copy, if none needed it."""
+    smaller = {}
+    with zipfile.ZipFile(source) as old:
+        for info in old.infolist():
+            suffix = posixpath.splitext(info.filename)[1].lower()
+            if suffix not in (".jpg", ".jpeg", ".png"):
+                continue
+            data = old.read(info)
+            size = picture_size(data)
+            if not size or (size[0] <= SCREEN[0] and size[1] <= SCREEN[1]):
+                continue
+            scale = min(SCREEN[0] / size[0], SCREEN[1] / size[1])
+            new = resize(data, suffix, round(max(size) * scale))
+            if new and len(new) < len(data):
+                smaller[info.filename] = new
+        if not smaller:
+            return False
+        with zipfile.ZipFile(target, "w") as out:
+            infos = sorted(old.infolist(), key=lambda i: i.filename != "mimetype")
+            for info in infos:
+                out.writestr(info, smaller.get(info.filename) or old.read(info))
+    return True
+
+
 # ---- the same book twice ----
 def _parts(title):
     """(main title, subtitle, numbers): what two copies of one book have in common."""
@@ -216,3 +278,103 @@ def duplicates(books):
         else:
             groups.append([book])
     return [sorted(g, key=lambda b: -b.get("size", 0)) for g in groups if len(g) > 1]
+
+
+# ---- the Littré add-on: XMLittré and the word forms of Lexique383, made into what the reader looks up ----
+def _flat(text):
+    """One line, with the hard spaces French puts inside its punctuation."""
+    text = " ".join(text.split())
+    return re.sub(r" ([;:!?»])", "\u00a0\\1", text).replace("« ", "«\u00a0")
+
+
+def _own_text(e):
+    out = [e.text or ""]
+    for c in e:
+        if c.tag not in ("cit", "indent", "variante", "rubrique"):
+            out.append("".join(c.itertext()))
+        out.append(c.tail or "")
+    return _flat("".join(out))
+
+
+def _senses(e, number, author, out):
+    """This sense and those under it, each a paragraph; one quotation for each numbered sense."""
+    own = _own_text(e)
+    if own:
+        out.append(number + own)
+    quote = e.find("cit") if e.find("cit") is not None else e.find(".//cit")
+    if e.tag == "variante" and quote is not None:
+        out.append("\x02« " + _flat("".join(quote.itertext())) + " » " + author[quote])
+    for child in e:
+        if child.tag in ("indent", "variante"):
+            _senses(child, "", author, out)
+
+
+def _entry(e):
+    author, last = {}, ""
+    for c in e.iter("cit"):                       # "ID." means whoever was quoted just before
+        name = c.get("aut", "")
+        last = last if name in ("ID.", "") else name
+        author[c] = last if name == "ID." else name
+    head = [_flat("".join(x.itertext())) for tag in ("nature", "prononciation") for x in e.findall("entete/" + tag)]
+    out = ["\x01" + " · ".join(head)] if head else []
+    senses = e.findall("corps/variante")
+    for i, v in enumerate(senses):
+        _senses(v, f"{v.get('num') or i + 1}. " if len(senses) > 1 else "", author, out)
+    if not senses:
+        for x in e.findall("entete/indent"):
+            _senses(x, "", author, out)
+    return "".join(line.rstrip() + "\n" for line in out)
+
+
+def _headwords(term):
+    """"ABSENT, ENTE" is absent; "ABSENTER (S')" absenter; "ABLE ou ABLETTE" both."""
+    term = re.sub(r"\(.*?\)", "", term).split(",")[0]
+    return [w.strip().lower().replace("’", "'") for w in re.split(r"\bOU\b", term) if w.strip()]
+
+
+def _plain(word):
+    word = word.replace("œ", "oe").replace("æ", "ae")
+    return "".join(c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c))
+
+
+def build_littre(xml_files, lexique):
+    """The files the reader wants, from the XML of each letter and Lexique383.txt."""
+    entries = {}
+    for data in xml_files:
+        for e in ET.fromstring(data).iter("entree"):
+            text = _entry(e)
+            for head in _headwords(e.get("terme", "")):
+                entries[head] = entries.get(head, "") + text
+    body, index, at = [], [], 0
+    for head in sorted(entries, key=str.encode):
+        data = entries[head].encode()
+        body.append(data)
+        index.append(f"{head}\t{at}\t{len(data)}\n")
+        at += len(data)
+    # Littré spells some words the old way (collége, poëme): a modern one finds its only namesake
+    by_plain = {}
+    for head in entries:
+        by_plain.setdefault(_plain(head), []).append(head)
+    rows = lexique.decode("latin-1").split("\n")
+    columns = rows[0].split("\t")
+    ortho, lemma = columns.index("1_ortho"), columns.index("3_lemme")
+    counts = [i for i, c in enumerate(columns) if c.endswith(("_freqfilms2", "_freqlivres"))]
+    forms = {}
+    for row in rows[1:]:
+        cells = row.rstrip("\r").split("\t")
+        if len(cells) < len(columns):
+            continue
+        word, head = cells[ortho].lower().replace("’", "'"), cells[lemma].lower().replace("’", "'")
+        if head not in entries:
+            near = by_plain.get(_plain(head), [])
+            if len(near) != 1:
+                continue
+            head = near[0]
+        often = sum(float(cells[i].replace(",", ".") or 0) for i in counts)
+        spellings = {word, word.replace("oe", "œ")} if "œ" in head else {word}
+        for spelt in spellings:
+            heads = forms.setdefault(spelt, {})
+            heads[head] = heads.get(head, 0) + often
+    lines = [word + "\t" + "\t".join(sorted(heads, key=lambda h: (-heads[h], h))) + "\n"
+             for word, heads in sorted(forms.items(), key=lambda f: f[0].encode()) if list(heads) != [word]]
+    return {"littre.dict": b"".join(body), "littre.index": "".join(index).encode(), "littre.forms": "".join(lines).encode()}

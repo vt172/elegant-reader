@@ -52,5 +52,11 @@ Not in scope: saving the parsed text, faster parsing or page turns, Rust.
 - Log how long opening takes to `log.txt`. Time a big book on the Kindle before and
   after; do the logging first.
 
+## Added when 0.60 was merged in
+- A book not yet begun is counted in full before its title page, which gives its length.
+  The first open of a new book is therefore no faster. Cancel still stops it.
+- The footnote screen, like Contents, finishes the count first.
+- The footnote and caption sizes are part of what saved counts depend on.
+
 ## Left to the builder
 File layout of the counts, hash, function names inside `ui.c`.

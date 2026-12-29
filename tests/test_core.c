@@ -32,6 +32,9 @@ static void test_epub(void) {
     b = epub_open(book("frankenstein.epub"), false);          /* no table of contents */
     OK(b && b->chapters.n == 1 && !strcmp(b->chapters.d[0].title, "Letter 1"));
     epub_free(b);
+    b = epub_open(book("../candide.epub"), false);
+    OK(b && b->lang && !strcmp(b->lang, "fr-FR"));
+    epub_free(b);
     OK(!epub_open("/nonexistent.epub", false));
     FILE *f = fopen(book("../broken.epub"), "w"); fputs("not a zip file", f); fclose(f);
     OK(!epub_open(book("../broken.epub"), false));
@@ -71,7 +74,7 @@ static void write_file(const char *path, const char *text) {
     FILE *f = fopen(path, "w"); OK(f); fputs(text, f); fclose(f);
 }
 static void test_counts(void) {
-    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 55, 0};
     char copy[700], dir[700], blocked[700], file[1400];
     snprintf(copy, sizeof copy, "%s/counted.epub", data);
     snprintf(dir, sizeof dir, "%s/counts-test", data);
@@ -87,7 +90,7 @@ static void test_counts(void) {
     OK(counts_load(&k, got, 4) && !memcmp(got, want, sizeof want));
     CountsKey other = k; other.version = "1.1";
     OK(!counts_load(&other, got, 4));
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 10; i++) {          /* every field but the layout's own */
         Style changed = st;
         ((int *)&changed)[i]++;
         other = k; other.style = &changed;
@@ -139,13 +142,13 @@ static void test_structure(void) {
     OK(c->paras.d[0][0] == PARA_QUOTE);                       /* epigraph */
     OK(c->paras.d[2][0] == PARA_HEAD && !strcmp(c->paras.d[2] + 1, "Confirmation Bias"));
     OK(c->paras.d[3][0] == PARA_HEAD && !strcmp(c->paras.d[3] + 1, "Keys to Human Nature"));
-    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
     check_layout(c, &st);
     epub_free(b);
 }
 static void test_layout(void) {
     Book *b = epub_open(book("moby.epub"), false);
-    Style st = {44, 68, 832, 61, 18, 10, 252, 5};
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
     check_layout(&b->chapters.d[0], &st);
     Layout l;
     layout_chapter(&b->chapters.d[0], &st, &l);
@@ -164,6 +167,45 @@ static void test_layout(void) {
     layout_chapter(&odd, &st, &o);                            /* must not loop or crash */
     OK(o.lines.n >= 2);
     layout_free(&o);
+}
+static void test_giant_chapter(void) {
+    Book *b = epub_open(book("../giant.epub"), false);
+    OK(b && b->chapters.n >= 2 && !b->chapters.d[0].cont && b->chapters.d[1].cont);
+    OK(!strcmp(b->chapters.d[1].title, b->chapters.d[0].title));
+    int paras = 0;
+    for (int i = 0; i < b->chapters.n; i++) paras += b->chapters.d[i].paras.n;
+    OK(paras == 2000);
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
+    Layout l;
+    layout_chapter(&b->chapters.d[1], &st, &l);
+    OK(!l.drop[0] && l.pages.n > 1);
+    layout_free(&l);
+    epub_free(b);
+}
+static void test_notes(void) {
+    Book *b = epub_open(book("../noted.epub"), false);
+    OK(b && b->chapters.n >= 1);
+    Chapter *c = &b->chapters.d[0];
+    OK(!strncmp(c->paras.d[0], "Aside", 5));                 /* the title is not said twice */
+    OK(c->notes.n == 3 && c->pics.n == 1);                    /* the page number is no note, the dot no picture */
+    OK(!strcmp(c->notes.d[0].mark, "1") && !strcmp(c->notes.d[0].paras.d[0], "A short note, \x01" "briefly\x02."));
+    OK(!strcmp(c->notes.d[1].mark, "2") && !strncmp(c->notes.d[1].paras.d[0], "Though", 6));
+    OK(!strcmp(c->notes.d[2].mark, "3") && !strncmp(c->notes.d[2].paras.d[0], "And of all", 10));
+    for (int i = 0; i < c->paras.n; i++) OK(!strstr(c->paras.d[i], "A short note"));
+    OK(!strcmp(c->paras.d[c->pics.d[0].para] + 1, "The \x01Sperm\x02 Whale"));
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
+    Layout l;
+    layout_chapter(c, &st, &l);
+    int seen = 0;
+    for (int i = 0; i < l.pages.n; i++) {
+        Page pg = l.pages.d[i];
+        OK(pg.used + pg.foot <= (i ? st.lines : st.first_lines) * st.line_h);
+        for (int k = 0; k < pg.notes; k++) OK(l.notes.d[pg.note + k].shown >= 1);
+        seen += pg.notes;
+    }
+    OK(seen == 3);                                            /* each on the page of its mark */
+    layout_free(&l);
+    epub_free(b);
 }
 static void test_library(void) {
     char path[600];
@@ -219,6 +261,69 @@ static void test_dictionary(void) {
     free(e.word); free(e.text);
     e = dict_lookup("build/dict", "qqqzzzz");
     OK(!e.text);
+}
+/* The Littré add-on: sorted "word TAB offset TAB length" and "form TAB headword..." files. */
+static void test_littre(void) {
+    char dir[600], path[700];
+    snprintf(dir, sizeof dir, "%s/littre", data);
+    mkdir(dir, 0755);
+    Entry e = dict_lookup_fr("/nonexistent", "aimer");
+    OK(!e.word && !e.text);                                   /* not installed */
+    static const char *heads[][2] = {                         /* in byte order */
+        {"aimer", "\x01v. a.\nAvoir de l'affection.\n\x02« J'aime » RAC.\n"},
+        {"homme", "\x01s. m.\nAnimal raisonnable.\n"},
+        {"porte", "\x01s. f.\nOuverture.\n"},
+        {"porter", "\x01v. a.\nSoutenir un fardeau.\n"},
+        {"école", "\x01s. f.\nLieu o\xc3\xb9 l'on enseigne.\n"}};
+    snprintf(path, sizeof path, "%s/littre.dict", dir); FILE *d = fopen(path, "wb");
+    snprintf(path, sizeof path, "%s/littre.index", dir); FILE *x = fopen(path, "wb");
+    for (int i = 0; i < 5; i++) {
+        fprintf(x, "%s\t%ld\t%zu\n", heads[i][0], ftell(d), strlen(heads[i][1]));
+        fputs(heads[i][1], d);
+    }
+    fclose(d); fclose(x);
+    snprintf(path, sizeof path, "%s/littre.forms", dir); x = fopen(path, "wb");
+    fputs("aimaient\taimer\nhommes\thomme\nporte\tporter\tporte\nportes\tporte\tporter\n", x);
+    fclose(x);
+#define FINDS(held, head) do { e = dict_lookup_fr(dir, held); OK(e.word && !strcmp(e.word, head) && e.text); \
+        free(e.word); free(e.text); } while (0)
+    FINDS("aimer", "aimer");
+    FINDS("Aimaient", "aimer");
+    FINDS("École", "école");                                  /* capitals with accents */
+    FINDS("l\xe2\x80\x99homme", "homme");                     /* elision */
+    FINDS("L'Homme,", "homme");
+    FINDS("« hommes »", "homme");
+    FINDS("qu'aimaient", "aimer");
+    FINDS("aimaient-ils", "aimer");                           /* inversion */
+    e = dict_lookup_fr(dir, "portes");                        /* noun and verb: both, each named */
+    OK(!strcmp(e.word, "porte") && strstr(e.text, "Ouverture.") && strstr(e.text, "\x03porter\n\x01v. a."));
+    free(e.word); free(e.text);
+    e = dict_lookup_fr(dir, "porte");                         /* commonest first, neither twice */
+    OK(!strcmp(e.word, "porter") && strstr(e.text, "\x03porte\n") && !strstr(e.text, "\x03porter"));
+    free(e.word); free(e.text);
+    e = dict_lookup_fr(dir, "Qqqzz");
+    OK(e.word && !strcmp(e.word, "qqqzz") && !e.text);        /* installed, not found */
+    free(e.word);
+#undef FINDS
+}
+/* A book's mark is often missing or wrong: the words themselves say whether they are French. */
+static void test_french_text(void) {
+    char *fr[] = {"Il y avait en Westphalie, dans le ch\xc3\xa2teau de M. le baron, un jeune gar\xc3\xa7on \xc3\xa0 qui la nature "
+                  "avait donn\xc3\xa9 les m\xc5\x93urs les plus douces. Sa physionomie annon\xc3\xa7\x61it son \xc3\xa2me. Il avait le jugement "
+                  "assez droit, avec l\xe2\x80\x99" "esprit le plus simple ; c\xe2\x80\x99" "est, je crois, pour cette raison qu\xe2\x80\x99on le nommait Candide."};
+    char *en[] = {"It was the whiteness of the whale that above all things appalled me. But how can I hope to explain myself here; "
+                  "and yet, in some dim, random way, explain myself I must, else all these chapters might be naught. \x01Les Mis\xc3\xa9rables\x02 is a novel."};
+    char *es[] = {"En un lugar de la Mancha, de cuyo nombre no quiero acordarme, no ha mucho tiempo que viv\xc3\xad" "a un hidalgo de los "
+                  "de lanza en astillero, adarga antigua, roc\xc3\xadn flaco y galgo corredor. Una olla de algo m\xc3\xa1s vaca que carnero."};
+    char *de[] = {"Als Gregor Samsa eines Morgens aus unruhigen Tr\xc3\xa4umen erwachte, fand er sich in seinem Bett zu einem ungeheueren "
+                  "Ungeziefer verwandelt. Er lag auf seinem panzerartig harten R\xc3\xbc" "cken und sah, wenn er den Kopf ein wenig hob, seinen Bauch."};
+    char *few[] = {"Chapitre premier"};
+    OK(dict_french(fr, 1) == 1);
+    OK(dict_french(en, 1) == 0);
+    OK(dict_french(es, 1) == 0);
+    OK(dict_french(de, 1) == 0);
+    OK(dict_french(few, 1) == -1);
+    OK(dict_french(NULL, 0) == -1);
 }
 static int wifi, air, light = 12;
 static int gw(void) { return wifi; } static void sw(int v) { wifi = v; }
@@ -363,7 +468,10 @@ static void test_focus(const Config *cfg, Canvas *c) {
     free(l);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
-    tap(u, c, 268, 450);                                      /* open the second, Persuasion */
+    tap(u, c, 268, 450);                                      /* pick up the second, Persuasion: new, */
+    ui_draw(u, c); OK(blank(c, 600, 724));                    /* so its title page first */
+    tap(u, c, 60, 30); ui_draw(u, c);                         /* put it down again */
+    tap(u, c, 268, 450); tap(u, c, 268, 455);                 /* and this time, open it */
     tap(u, c, 268, 30); tap(u, c, 60, 30);                    /* menu, library: it now comes first */
     ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);     /* hold the first: take it out */
     tap(u, c, 268, 506); tap(u, c, 268, 100);              /* out of focus, and past the goodbye */
@@ -425,10 +533,45 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     tap(u, c, 396, 122); OK(air == 0);                        /* "on" */
     ui_work(u); ui_draw(u, c);
     tap(u, c, 60, 30);                                        /* Back, to Device */
-    tap(u, c, 60, 30);                                        /* Back, to the library */
+    tap(u, c, 400, 80);                                       /* anywhere on top, to the library */
     tap(u, c, 268, 30); tap(u, c, 268, 400);                  /* bar, and away again */
     tap(u, c, 268, 668 - 8);
     ui_free(u);
+}
+
+static long no_room(void) { return 1 << 20; }
+static int asked_to_stop;
+static bool stop_now(void) { asked_to_stop++; return true; }
+static void test_long_book_and_cancel(Config *cfg, Canvas *c) {
+    cfg->big_book = 1;
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, Device */
+    tap(u, c, 330, 460);                                      /* look for a newer one */
+    OK(ui_update_wanted(u));
+    ui_draw(u, c);
+    tap(u, c, 268, 684); OK(ui_update_cancelled(u));
+    ui_update_done(u, false); ui_draw(u, c);
+    OK(!ui_restart(u));
+    ui_free(u);
+    cfg->stop = stop_now;                                     /* cancel a long book on its way */
+    u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 200, 672); tap(u, c, 268, 200);
+    OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
+    OK(asked_to_stop == 1);
+    tap(u, c, 268, 200); OK(ui_busy(u));                      /* still on the list, to pick again */
+    ui_free(u);
+    cfg->stop = NULL;
+    cfg->big_book = 0;
+    cfg->memory = no_room;                                    /* no room: said, not crashed */
+    u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 200, 672); tap(u, c, 268, 200);
+    OK(!blank(c, 320, 440) && !ui_busy(u));
+    tap(u, c, 268, 684); OK(ui_restart(u));
+    ui_free(u);
+    cfg->memory = NULL;
 }
 
 static char asked[128];
@@ -558,7 +701,7 @@ static Progress progress(const Config *cfg) {
 }
 /* pages in the chapters before `upto`; upto < 0: in all of them */
 static int expected_pages(int upto) {
-    Style st = {44, 68, 832, 61, 18, 10, (int)((2 * 68 + 0.65f * 44) / 0.65f), 340 / 68 + 1};
+    Style st = {44, 68, 832, 61, 18, 10, (int)((2 * 68 + 0.65f * 44) / 0.65f), 340 / 68 + 1, 44 * 16 / 19, 68 * 23 / 28, 0};
     Book *b = epub_open(count_book, false); OK(b);
     int n = 0;
     for (int i = 0; i < b->chapters.n && (upto < 0 || i < upto); i++) {
@@ -586,6 +729,26 @@ static void test_place(void) {
     lib_place(&b, ", ", out, sizeof out); OK(!*out);          /* not yet counted: no "page 0" */
     b.page = 12;
     lib_place(&b, ", ", out, sizeof out); OK(!strcmp(out, ", page 12"));
+}
+static int stop_after;
+static bool stop_later(void) { return --stop_after < 0; }
+/* A new book has a title page, which gives its length: counted before it shows. */
+static void test_counting_new(const Config *cfg, Canvas *c) {
+    count_setup(cfg, "moby.epub", -1);
+    Ui *u = count_open(c);
+    OK(!ui_counting(u) && progress(cfg).pages == 0);          /* counted, not yet begun */
+    ui_free(u);
+
+    count_setup(cfg, "moby.epub", -1);                        /* Cancel while it is being counted */
+    count_cfg.big_book = 1; count_cfg.stop = stop_later; stop_after = 2;
+    u = count_open(c);
+    OK(ui_busy(u));
+    ui_work(u); ui_draw(u, c);
+    OK(stop_after < 0 && !ui_counting(u));
+    char cmd[900];
+    snprintf(cmd, sizeof cmd, "test ! -e '%s/counts'", count_data);
+    OK(!system(cmd));                                         /* it was left unfinished */
+    ui_free(u);
 }
 static void test_counting(const Config *cfg, Canvas *c) {
     size_t size = (size_t)c->w * c->h;
@@ -665,7 +828,7 @@ static void test_counting(const Config *cfg, Canvas *c) {
     OK(ui_counting(u));
     ui_free(u);
 
-    count_setup(cfg, "frankenstein.epub", -1);                /* one chapter: nothing left to count */
+    count_setup(cfg, "frankenstein.epub", 0);                 /* one chapter: nothing left to count */
     u = count_open(c);
     OK(!ui_counting(u) && progress(cfg).pages > 0);
     ui_free(u);
@@ -673,7 +836,7 @@ static void test_counting(const Config *cfg, Canvas *c) {
 }
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
-    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0, 0, 0};
     char path[600];
     snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
     Ui *u = ui_new(&cfg);
@@ -691,13 +854,16 @@ static void test_ui(const char *assets) {
     remove(path);
     test_section_page(&cfg, &c);
     test_wifi(&cfg, &c);
+    test_long_book_and_cancel(&cfg, &c);
     test_sync(&cfg, &c);
     test_many_by_one(&cfg, &c);
+    test_counting_new(&cfg, &c);
     test_counting(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);
     ui_draw(u, &c);
     tap(u, &c, 268, 100);                                     /* open the first book */
+    tap(u, &c, 268, 455);                                     /* past its title page */
     for (int i = 0; i < 80; i++) tap(u, &c, 400, 400);        /* past the last page */
     for (int i = 0; i < 80; i++) tap(u, &c, 50, 400);         /* and back past the first */
     ui_event(u, (Event){E_HOLD, 400, 800, 400, 800}); ui_draw(u, &c);
@@ -712,7 +878,8 @@ static void test_ui(const char *assets) {
     tap(u, &c, 60, 40); tap(u, &c, 268, 60);                  /* contents, back to the page */
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
-    tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
+    tap(u, &c, 268, 100); tap(u, &c, 268, 455);                  /* another, past its title page if new */
+    tap(u, &c, 268, 30); tap(u, &c, 440, 30);                     /* menu, device */
     hold(u, &c, 100, 250); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
     tap(u, &c, 450, 122); OK(air == 1);
     tap(u, &c, 396, 122); OK(air == 0);
@@ -741,8 +908,12 @@ int main(int argc, char **argv) {
     test_counts();
     test_hyphenation();
     test_layout();
+    test_giant_chapter();
+    test_notes();
     test_library();
     test_dictionary();
+    test_littre();
+    test_french_text();
     test_search();
     test_changed();
     test_ui(argv[1]);

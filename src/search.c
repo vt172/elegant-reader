@@ -7,7 +7,11 @@ char *para_plain(const char *para, int **map) {
     char *out = xrealloc(NULL, n + 1);
     if (map) *map = xrealloc(NULL, (n + 1) * sizeof **map);
     for (size_t i = 0; i < n; i++) {
-        if ((unsigned char)para[i] <= PARA_QUOTE) continue;
+        if (para[i] == NOTE_OPEN) {                        /* a note's mark is not a word */
+            while (para[i + 1] && para[i] != NOTE_CLOSE) i++;
+            continue;
+        }
+        if ((unsigned char)para[i] <= PARA_MARKS) continue;
         if (map) (*map)[k] = (int)i;
         out[k++] = para[i];
     }

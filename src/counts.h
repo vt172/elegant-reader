@@ -1,7 +1,7 @@
 /* A book's pages per chapter, kept in <data>/counts so that reopening need not count them again. */
 #pragma once
 #include "layout.h"
-#define COUNTS_FORMAT 1   /* raise when layout changes */
+#define COUNTS_FORMAT 2   /* raise when layout changes */
 typedef struct {
     const char *data_dir, *book_path, *version;
     const Style *style;

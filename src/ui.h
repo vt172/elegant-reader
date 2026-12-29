@@ -13,7 +13,10 @@ typedef struct {                                             /* the device */
     int (*networks)(Network *out, int max);                  /* looks round; slow */
     int (*join)(const char *ssid, const char *password);     /* NULL password: already known. 1 if it connected; slow */
 } Device;
-typedef struct { const char *asset_dir, *data_dir, *books_dir; Device dev; int w, h; } Config;
+typedef struct { const char *asset_dir, *data_dir, *books_dir; Device dev; int w, h;
+                 long big_book;        /* 0: the usual measure of a long book */
+                 bool (*stop)(void);   /* "Cancel" touched while a long book opens; may be NULL */
+                 long (*memory)(void); /* bytes to spare; may be NULL or 0 for unknown */ } Config;
 typedef struct Ui Ui;
 Ui *ui_new(const Config *cfg);
 Refresh ui_event(Ui *u, Event e);
@@ -25,6 +28,7 @@ Refresh ui_sync_line(Ui *u, const char *line);               /* news from it */
 bool ui_update_wanted(Ui *u);                                /* true once: run the updater now */
 void ui_update_line(Ui *u, const char *line);                /* what it says */
 void ui_update_done(Ui *u, bool installed);
+bool ui_update_cancelled(const Ui *u);                        /* "Cancel" was tapped */
 bool ui_restart(const Ui *u);                                /* quitting to start the new version */
 bool ui_busy(const Ui *u);                                   /* something slow to do, once the screen says so */
 Refresh ui_work(Ui *u);

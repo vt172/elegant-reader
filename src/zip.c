@@ -43,6 +43,15 @@ void zip_close(Zip *z) {
     for (int i = 0; i < z->e.n; i++) free(z->e.d[i].name);
     free(z->e.d); fclose(z->f); free(z);
 }
+long zip_weight(const Zip *z) {
+    long n = 0;
+    for (int i = 0; i < z->e.n; i++) {
+        const char *dot = strrchr(z->e.d[i].name, '.');
+        if (dot && (!strcasecmp(dot, ".xhtml") || !strcasecmp(dot, ".html") || !strcasecmp(dot, ".htm")))
+            n += z->e.d[i].usize;
+    }
+    return n;
+}
 char *zip_read(Zip *z, const char *name, size_t *len) {
     Entry *e = NULL;
     for (int i = 0; i < z->e.n; i++) if (!strcmp(z->e.d[i].name, name)) { e = &z->e.d[i]; break; }

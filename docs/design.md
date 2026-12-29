@@ -26,6 +26,12 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
   Plain words everywhere else.
 
 ## Library
+- **Footnotes** stand at the foot of their page, under a short rule, in at most half of it; a long one ends
+  "… read on", which sets all that page's notes whole.
+- **Pictures** sit in the column with their captions; a tap on the middle of one shows it alone.
+- **Pictures** are fitted to the screen by the Mac app as it sends them.
+- **Memory:** a chapter past 400 KB is read in pieces, unseen. A book with no room to open says so and offers a restart.
+- **A new book** is introduced before it opens: title, author, the number of pages, and "Open" close under them.
 - **Home:** the current book as a title page with the line where you stopped, three
   other books, then "All books" and "Search".
   With books in focus (four at most) it is the same page holding only those, last read first,
@@ -51,7 +57,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
 - **Header:** every screen's top line is drawn by one piece of code: spaced capitals, one baseline, margins of 60.
   Left goes back, right goes elsewhere, the middle names a page only when nothing below does.
 - **Footer:** likewise one piece of code, one baseline. What the page does in the middle (search, Done, Restart, Look
-  again); "one of three" at the left and "more" at the right. The keyboards keep their own.
+  again); "1 of 3" at the left and "more" at the right. The keyboards keep their own.
 - **Over the library:** the same tap near the top brings Device; on the first page, Close too.
   The text does not move.
 - **Contents:** a printed table of contents, no side lines. Parts are headings (number in small italic, name large);

@@ -124,6 +124,94 @@ class Folder(unittest.TestCase):
         server.shutdown()
 
 
+LITTRE_XML = """<?xml version="1.0" encoding="utf-8"?><xmlittre lettre="A">
+<entree terme="AIMER" sens="1"><entete><prononciation>è-mé</prononciation><nature>v. a.</nature>
+<indent>J'aime, tu aimes.</indent></entete>
+<résumé><variante num="1" option="résumé">En bref.</variante></résumé>
+<corps><variante num="1">Avoir de l'affection. <cit aut="RAC." ref="Phèd.">Elle a aimé ; hélas !</cit>
+<cit aut="CORN.">Seconde.</cit><indent><nature>Absolument</nature>. Il aime. <cit aut="ID.">Encore une.</cit></indent></variante>
+<variante num="2">Trouver <i>bon</i>. <cit aut="ID.">J'aime le vin.</cit></variante></corps>
+<rubrique nom="ÉTYMOLOGIE"><indent>Latin amare.</indent></rubrique></entree>
+<entree terme="ABSENT, ENTE"><entete><nature>adj.</nature></entete><corps><variante>Éloigné.</variante></corps></entree>
+<entree terme="ABSENTER (S')"><entete><nature>v. réfl.</nature></entete><corps><variante num="1">S'éloigner.</variante></corps></entree>
+<entree terme="COLLÉGE"><entete><nature>s. m.</nature></entete><corps><variante num="1">Corps.</variante></corps></entree>
+<entree terme="PORTE" sens="1"><entete><nature>s. f.</nature></entete><corps><variante num="1">Ouverture.</variante></corps></entree>
+<entree terme="PORTE" sens="2"><entete><nature>adj.</nature></entete><corps><variante num="1">Veine porte.</variante></corps></entree>
+<entree terme="SŒUR"><entete><nature>s. f.</nature></entete><corps><variante num="1">Fille.</variante></corps></entree>
+<entree terme="PORTER"><entete><nature>v. a.</nature></entete><corps><variante num="1">Soutenir.</variante></corps></entree>
+</xmlittre>""".encode()
+
+
+def lexique():
+    rows = [("aimaient", "aimer", "1"), ("aimer", "aimer", "9"), ("absentes", "absent", "2"), ("collèges", "collège", "3"),
+            ("collège", "collège", "9"), ("portes", "porte", "90"), ("portes", "porter", "5"), ("porte", "porter", "80"),
+            ("porte", "porte", "40"), ("zzz", "zzzer", "1"),
+            ("soeur", "soeur", "8"), ("soeurs", "soeur", "4")]
+    head = ["1_ortho", "3_lemme", "9_freqfilms2", "10_freqlivres"]
+    return ("\t".join(head) + "\n" + "".join(f"{o}\t{l}\t{f}\t{f}\n" for o, l, f in rows)).encode("latin-1")
+
+
+class Littre(unittest.TestCase):
+    def setUp(self):
+        self.files = er_meta.build_littre([LITTRE_XML], lexique())
+        self.index = dict(line.split("\t", 1) for line in self.files["littre.index"].decode().splitlines())
+
+    def entry(self, head):
+        at, n = map(int, self.index[head].split("\t"))
+        return self.files["littre.dict"][at:at + n].decode()
+
+    def test_an_entry_keeps_senses_and_one_quotation_each(self):
+        text = self.entry("aimer")
+        self.assertEqual(text.split("\n")[0], "\x01v. a. · è-mé")
+        self.assertIn("1. Avoir de l'affection.\n\x02« Elle a aimé\u00a0; hélas\u00a0! » RAC.\n", text)
+        self.assertIn("Absolument. Il aime.\n", text)
+        self.assertIn("2. Trouver bon.\n\x02« J'aime le vin. » CORN.\n", text)      # "ID." is named
+        self.assertNotIn("ID.", text)
+        for gone in ("Seconde", "Encore une", "Latin", "En bref", "tu aimes"):
+            self.assertNotIn(gone, text)
+
+    def test_headwords_and_forms(self):
+        lines = self.files["littre.index"].split(b"\n")[:-1]
+        keys = [x.split(b"\t")[0] for x in lines]
+        self.assertEqual(keys, sorted(keys))                     # the reader searches by halves
+        self.assertEqual(sorted(self.index), ["absent", "absenter", "aimer", "collége", "porte", "porter", "sœur"])
+        self.assertIn("Veine porte.", self.entry("porte"))       # homographs share a key
+        forms = dict(x.split("\t", 1) for x in self.files["littre.forms"].decode().splitlines())
+        self.assertEqual(forms["aimaient"], "aimer")
+        self.assertEqual(forms["portes"], "porte\tporter")       # commonest first
+        self.assertEqual(forms["porte"], "porter\tporte")
+        self.assertEqual(forms["collèges"], "collége")           # Littré's spelling
+        self.assertEqual(forms["collège"], "collége")
+        self.assertNotIn("aimer", forms)
+        for spelt in ("soeur", "soeurs", "sœurs"):               # books write it either way
+            self.assertEqual(forms[spelt], "sœur")
+        self.assertNotIn("sœur", forms)
+        self.assertNotIn("zzz", forms)
+
+    def test_add_and_remove(self):
+        k = tempfile.mkdtemp(dir=TMP)
+        shutil.rmtree(er_app.HOME, ignore_errors=True)
+        os.makedirs(f"{k}/documents")
+        os.makedirs(f"{k}/extensions/elegant-reader")
+        app = er_app.Companion(er_mtp.FolderDevice(k))
+        app._littre_sources = lambda: ([LITTRE_XML], lexique())
+        self.assertFalse(app.state()["littre"])
+        app.add_littre()
+        self.assertTrue(app.state()["littre"])
+        for name, data in self.files.items():
+            with open(f"{k}/extensions/elegant-reader/assets/{name}", "rb") as f:
+                self.assertEqual(f.read(), data)
+        app.remove_littre()
+        self.assertFalse(app.state()["littre"])
+        self.assertEqual(os.listdir(f"{k}/extensions/elegant-reader/assets"), [])
+
+    def test_a_source_that_is_not_what_was_expected_is_refused(self):
+        app = er_app.Companion(er_mtp.FolderDevice(TMP))
+        app._get = lambda url: b"something else"
+        with self.assertRaises(er_app.DeviceError):
+            app._littre_sources()
+
+
 class Meta(unittest.TestCase):
     def test_question_is_cleaned(self):
         self.assertEqual(er_meta.tidy("The Deepest Acceptance - Radical Awakening -- Foster, Jeff -- 2012 -- x", "Unknown"),
@@ -592,6 +680,31 @@ class TestKindleUpdater(unittest.TestCase):
             self.assertEqual(self.run_it(root, release).returncode, 1)
             self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader"), "old")
             self.assertEqual(self.read(f"{root}/{self.APP}/VERSION"), "1.0 Old\n")
+
+
+class Pictures(unittest.TestCase):
+    def test_only_oversized_pictures_are_shrunk(self):
+        def png(w, h):
+            return b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"x" * 500
+        asked = []
+
+        def resize(data, suffix, longest):
+            asked.append(longest)
+            return b"small"
+        with tempfile.TemporaryDirectory() as d:
+            book, out = os.path.join(d, "a.epub"), os.path.join(d, "b.epub")
+            with zipfile.ZipFile(book, "w") as z:
+                z.writestr("mimetype", "application/epub+zip")
+                z.writestr("big.png", png(3000, 4000))
+                z.writestr("fine.png", png(800, 600))
+            self.assertTrue(er_meta.shrink_pictures(book, out, resize))
+            self.assertEqual(asked, [1429])
+            with zipfile.ZipFile(out) as z:
+                self.assertEqual(z.read("big.png"), b"small")
+                self.assertEqual(z.read("fine.png"), png(800, 600))
+            with zipfile.ZipFile(book, "w") as z:
+                z.writestr("fine.png", png(800, 600))
+            self.assertFalse(er_meta.shrink_pictures(book, out, resize))
 
 
 if __name__ == "__main__":

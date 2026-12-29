@@ -90,5 +90,13 @@ The name is part of `VERSION`.
 | 0.58.4 | Faulkner | The Kindle takes in what the computer sends without pressing Done |
 | 0.58.5 | Faulkner | The Device page, tidier |
 | 0.58.6 | Faulkner | Sections are listed like titles and authors, with subtitle and number of books |
+| 0.58.7 | Faulkner | A title page for new books, Cancel while updating, pages in figures, a notice for long books |
+| 0.59 | Gogol | Footnotes and pictures; chapter titles no longer doubled; a quieter Open |
+| 0.59.1 | Gogol | Cancel while a long book opens |
+| 0.59.2 | Gogol | Very large books: huge chapters in pieces, memory checked before opening |
+| 0.59.3 | Gogol | Pictures fitted to the screen on sending; a tap on top leaves the Device page |
+| 0.60 | Hugo | The Littré for French books, added from the companion app |
+| 0.60.1 | Hugo | French is recognised from the text, not only the book's mark |
+| 0.60.2 | Hugo | Holding a word opens its entry faster |
 
-Next: G.
+Next: I.
