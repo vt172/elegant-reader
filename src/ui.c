@@ -23,7 +23,7 @@ typedef enum {
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
     A_UPDATE, A_RESTART,
     A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
-    A_SYNC, A_SYNC_DONE
+    A_SYNC, A_SYNC_DONE, A_PART
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -35,7 +35,7 @@ struct Ui {
     Canvas *c;
     Screen screen, back;
     View view;
-    int view_page, found_page, contents_page, dict_page, section, section_page, pick;
+    int view_page, found_page, contents_page, contents_pages, open_part, want_part, dict_page, section, section_page, pick;
     int author;                            /* on the section page: a book by the author shown instead, or -1 */
     Screen from;                           /* where a held book was held */
     VEC(Button) buttons;
@@ -56,6 +56,7 @@ struct Ui {
     bool refused;
     char sync_code[8], sync_address[40];
     bool sync_met, sync_over;
+    bool contents_find;                    /* Contents has yet to turn to the right page */
     bool stale, settled;                   /* the computer changed the files; settled: and has finished */
     bool sync_on, air;                     /* sync stays open while reading; air: Wi-Fi is off */
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
@@ -107,7 +108,28 @@ static void btn(Ui *u, float x, float y, float w, float h, Action a, int arg) {
     Button b = {x, y, w, h, a, arg};
     PUSH(u->buttons, b);
 }
-static void dotted(Ui *u, float x, float x2, float y) { for (; x < x2; x += 3) box(u, x, y, 1, 1, SOFT); }
+/* The header. Every screen's top line is this and nothing else: ways out, in spaced capitals, on one
+   baseline and one pair of margins. The left one goes back, the right one goes elsewhere. */
+static void way(Ui *u, Align side, const char *word, Action a, int arg) {
+    T(u, 60, 18, 416, F_REGULAR, 19, 0, side, .14f, word);
+    if (a != A_NONE) btn(u, side == LEFT ? 0 : side == CENTER ? 180 : 356, 0, side == CENTER ? 176 : 180, 66, a, arg);
+}
+/* The footer, likewise. One baseline: what this page does stands in the middle; where you are in it
+   on the left, and "more" on the right. */
+#define FOOT 664
+static void deed(Ui *u, const char *word, Action a, int arg) {
+    T(u, 60, FOOT, 416, F_REGULAR, 28, 40, CENTER, 0, word);
+    btn(u, 178, FOOT - 20, 180, 80, a, arg);
+}
+static const char *number_word(int n);
+static void turning(Ui *u, int page, int pages) {
+    if (pages < 2) return;
+    char s[48];
+    snprintf(s, sizeof s, "%s of %s", number_word(page + 1), number_word(pages));
+    T(u, 60, FOOT, 200, F_ITALIC, 22, 40, LEFT, 0, s);
+    T(u, 276, FOOT, 200, F_ITALIC, 22, 40, RIGHT, 0, "more");
+    btn(u, 356, FOOT - 20, 180, 80, A_MORE, 0);
+}
 static void upper(char *d, size_t n, const char *s) {
     size_t i = 0;
     for (; s[i] && i + 1 < n; i++) {
@@ -148,12 +170,6 @@ static const char *number_word(int n) {
     if (n >= 0 && n <= 12) return w[n];
     snprintf(buf[k = (k + 1) % 4], 16, "%d", n);
     return buf[k];
-}
-static void of_pages(Ui *u, int page, int pages, float y) {   /* "one of three" */
-    if (pages < 2) return;
-    char s[48];
-    snprintf(s, sizeof s, "%s of %s", number_word(page + 1), number_word(pages));
-    T(u, 0, y, 536, F_ITALIC, 22, 0, CENTER, 0, s);
 }
 
 /* ---------------- the open book ---------------- */
@@ -410,12 +426,9 @@ static void draw_page(Ui *u, bool folio) {
 static void draw_menu(Ui *u) {
     draw_page(u, false);
     box(u, 60, 14, 416, 36, 255);
-    T(u, 60, 18, 416, F_REGULAR, 19, 0, LEFT, .14f, "LIBRARY");
-    T(u, 60, 18, 416, F_REGULAR, 19, 0, CENTER, .14f, "CONTENTS");
-    T(u, 60, 18, 416, F_REGULAR, 19, 0, RIGHT, .14f, "DEVICE");
-    btn(u, 40, 0, 140, 66, A_HOME, 0);
-    btn(u, 190, 0, 156, 66, A_CONTENTS, 0);
-    btn(u, 356, 0, 140, 66, A_DEVICE, 0);
+    way(u, LEFT, "LIBRARY", A_HOME, 0);
+    way(u, CENTER, "CONTENTS", A_CONTENTS, 0);
+    way(u, RIGHT, "DEVICE", A_DEVICE, 0);
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
     int words = 0;
     for (int i = u->page + 1; i < u->lay.pages.n; i++) words += u->lay.pages.d[i].words;
@@ -443,56 +456,146 @@ static int title_break(Ui *u, const char *name, float max) {
         }
     return best;
 }
-#define PER_CONTENTS 8
+/* "Book One: The History of a Family" -> "Book One" over "The History of a Family" */
+static const char *split_part(const char *title, char *label, size_t n) {
+    static const char *kinds[] = {"part ", "book ", "volume "};
+    label[0] = 0;
+    for (int k = 0; k < 3; k++) {
+        size_t len = strlen(kinds[k]);
+        if (strncasecmp(title, kinds[k], len)) continue;
+        const char *end = title + len;
+        while (*end && !strchr(" .:,", *end) && strncmp(end, "\xE2\x80", 2)) end++;
+        const char *rest = end;
+        for (;;) {
+            if (*rest && strchr(" .:,-", *rest)) rest++;
+            else if (!strncmp(rest, "\xE2\x80\x94", 3) || !strncmp(rest, "\xE2\x80\x93", 3)) rest += 3;
+            else break;
+        }
+        if (!*rest || (size_t)(end - title) >= n) break;
+        snprintf(label, n, "%.*s", (int)(end - title), title);
+        return rest;
+    }
+    return title;
+}
+/* One line of the Contents: a part's heading, or a chapter. */
+typedef struct { int chapter, part; bool heading; } TocRow;
+typedef VEC(TocRow) TocRows;
+/* Parts are headings; only the open one shows what is in it. */
+static void contents_entries(Ui *u, TocRows *out) {
+    const Book *b = u->book;
+    for (int i = 0; i < b->chapters.n; i++) {
+        const Chapter *c = &b->chapters.d[i];
+        if (!c->part) { TocRow e = {i, 0, false}; PUSH(*out, e); continue; }
+        if (!i || b->chapters.d[i - 1].part != c->part) {
+            TocRow e = {i, c->part, true};
+            PUSH(*out, e);
+        }
+        if (c->part == u->open_part && !c->opens) { TocRow e = {i, c->part, false}; PUSH(*out, e); }
+    }
+}
+/* A chapter's name, split over two lines if it must be. */
+static const char *entry_name(Ui *u, int i, char *num, size_t nn, char *label, size_t ln) {
+    const char *name;
+    split_title(u->book->chapters.d[i].title, num, nn, &name);
+    if (!*name) {                     /* "Chapter I" with nothing after it */
+        if (num[0]) snprintf(label, ln, "Chapter %s", num);
+        else snprintf(label, ln, "Part %s", number_word(i + 1));
+        name = label;
+    }
+    return name;
+}
+#define CONTENTS_TOP 74
+#define CONTENTS_END 640
+/* A book with parts sets what stands outside them as large as their headings. */
+static float entry_height(Ui *u, const TocRow *e, bool follows_chapter) {
+    char num[16], label[64];
+    if (e->heading) {
+        split_part(u->book->parts.d[e->part - 1], label, sizeof label);
+        return (label[0] ? 66 : 50) + (follows_chapter ? 16 : 0);
+    }
+    if (!e->part && u->book->parts.n) return 50 + (follows_chapter ? 16 : 0);
+    return title_break(u, entry_name(u, e->chapter, num, sizeof num, label, sizeof label), e->part ? 306 : 324) ? 68 : 40;
+}
+static void page_number(Ui *u, int chapter, float y, Face f) {
+    int start = 0;
+    for (int i = 0; i < chapter; i++) start += u->chapter_pages.d[i];
+    char pg[16];
+    snprintf(pg, sizeof pg, "%d", start + 1);
+    T(u, 60, y, 416, f, 18, 30, RIGHT, 0, pg);
+}
 static void draw_contents(Ui *u) {
-    int per = PER_CONTENTS, pages = (u->book->chapters.n + per - 1) / per;
+    way(u, LEFT, "BACK", A_BACK, 0);
+    way(u, CENTER, "CONTENTS", A_BACK, 0);
+    TocRows all = {0};
+    contents_entries(u, &all);
+    /* cut into pages by height; open on the one that holds your place */
+    VEC(int) first = {0};
+    int mine = -1;
+    float y = CONTENTS_TOP;
+    for (int k = 0; k < all.n; k++) {
+        TocRow *e = &all.d[k];
+        bool after = k && !all.d[k - 1].heading && all.d[k - 1].part;
+        float h = entry_height(u, e, after);
+        if (!first.n || y + h > CONTENTS_END) { PUSH(first, k); y = CONTENTS_TOP; h = entry_height(u, e, false); }
+        y += h;
+        const Chapter *cur = &u->book->chapters.d[u->lay_chapter];
+        if (u->want_part ? e->heading && e->part == u->want_part
+                         : (e->heading ? cur->part == e->part : e->chapter == u->lay_chapter)) mine = first.n - 1;
+    }
+    if (u->contents_find && mine >= 0) u->contents_page = mine;
+    u->contents_find = false;
+    u->want_part = 0;
+    int pages = u->contents_pages = first.n;
     if (u->contents_page >= pages) u->contents_page = pages - 1;
     if (u->contents_page < 0) u->contents_page = 0;
-    edges(u, fraction(u));
-    T(u, 0, 54, 536, F_REGULAR, 19, 0, CENTER, .14f, "CONTENTS");
-    btn(u, 0, 30, 536, 70, A_BACK, 0);
-    int start = 0;
-    for (int i = 0; i < u->contents_page * per; i++) start += u->chapter_pages.d[i];
-    float y = 112;
-    for (int i = u->contents_page * per, row = 0; i < u->book->chapters.n && row < per; i++, row++) {
-        char num[16], pg[16], label[64], first[256]; const char *name;
-        split_title(u->book->chapters.d[i].title, num, sizeof num, &name);
-        if (!*name) {                     /* "Chapter I" with nothing after it */
-            if (num[0]) snprintf(label, sizeof label, "Chapter %s", num);
-            else snprintf(label, sizeof label, "Part %s", number_word(i + 1));
-            name = label;
+
+    y = CONTENTS_TOP;
+    int from = pages ? first.d[u->contents_page] : 0, to = u->contents_page + 1 < pages ? first.d[u->contents_page + 1] : all.n;
+    for (int k = from; k < to; k++) {
+        TocRow *e = &all.d[k];
+        bool after = k > from && !all.d[k - 1].heading && all.d[k - 1].part;
+        float h = entry_height(u, e, after), top = y;
+        if (e->heading || (!e->part && u->book->parts.n)) {
+            if (after) y += 16;
+            char label[64], num[16], other[64];
+            const char *name = e->heading ? split_part(u->book->parts.d[e->part - 1], label, sizeof label)
+                                          : entry_name(u, e->chapter, num, sizeof num, other, sizeof other);
+            if (!e->heading) label[0] = 0;
+            const Chapter *cur = &u->book->chapters.d[u->lay_chapter];
+            bool here = e->heading ? cur->part == e->part && (e->part != u->open_part || cur->opens)
+                                   : e->chapter == u->lay_chapter;
+            Face f = here ? F_ITALIC : F_REGULAR;
+            if (label[0]) { T(u, 60, y, 370, F_ITALIC, 17, 22, LEFT, 0, label); y += 20; }
+            float w = T(u, 60, y, 370, f, 30, 40, LEFT, 0, fit(u, f, 30, 0, name, 360));
+            if (here) T(u, 60 + w + 8, y, 30, F_REGULAR, 20, 40, LEFT, 0, "\xE2\x9D\xA6");
+            page_number(u, e->chapter, y + 6, f);
+            btn(u, 40, top, 456, h, e->heading && e->part != u->open_part ? A_PART : A_CHAPTER,
+                e->heading && e->part != u->open_part ? e->part : e->chapter);
+        } else {
+            char num[16], label[64], line[256];
+            const char *name = entry_name(u, e->chapter, num, sizeof num, label, sizeof label);
+            float x = e->part ? 108 : 90, room = e->part ? 306 : 324;
+            bool here = e->chapter == u->lay_chapter;
+            Face f = here ? F_ITALIC : F_REGULAR;
+            T(u, x - 30, y + 3, 30, f, 18, 30, LEFT, 0, num);
+            int cut = title_break(u, name, room);
+            float at = y;
+            if (cut) {
+                snprintf(line, sizeof line, "%.*s", cut, name);
+                T(u, x, at, room + 20, f, 23, 28, LEFT, 0, line);
+                at += 28; name += cut + 1;
+            }
+            float w = T(u, x, at, room, f, 23, 32, LEFT, 0, fit(u, f, 23, 0, name, room));
+            if (here) T(u, x + w + 8, at, 30, F_REGULAR, 19, 32, LEFT, 0, "\xE2\x9D\xA6");
+            page_number(u, e->chapter, y + 2, f);
+            btn(u, 40, top - 4, 456, h, A_CHAPTER, e->chapter);
         }
-        bool here = i == u->lay_chapter;
-        Face f = here ? F_ITALIC : F_REGULAR;
-        T(u, 60, y + 4, 34, f, 18, 24, LEFT, 0, num);
-        float top = y;
-        int cut = title_break(u, name, 310);
-        if (cut) {
-            snprintf(first, sizeof first, "%.*s", cut, name);
-            T(u, 104, y, 320, f, 24, 28, LEFT, 0, first);
-            y += 28; name += cut + 1;
-        }
-        const char *n = fit(u, f, 24, 0, name, 300);
-        float w = T(u, 104, y, 300, f, 24, 32, LEFT, 0, n);
-        if (here) { w += 8; w += T(u, 104 + w, y, 30, F_REGULAR, 20, 32, LEFT, 0, "\xE2\x9D\xA6"); }
-        snprintf(pg, sizeof pg, "%d", start + 1);
-        float pw = tw(u, f, 18, pg, 0);
-        dotted(u, 104 + w + 10, 476 - pw - 10, y + 23);
-        T(u, 60, y + 4, 416, f, 18, 24, RIGHT, 0, pg);
-        y += 32;
-        btn(u, 60, top - 6, 416, y - top + 12, A_CHAPTER, i);
-        y += cut ? 8 : 20;
-        start += u->chapter_pages.d[i];
+        y = top + h;
     }
-    T(u, 0, 668, 536, F_REGULAR, 28, 32, CENTER, 0, "search");
-    btn(u, 178, 660, 180, 56, A_SEARCH_BOOK, 0);
-    if (pages > 1) {
-        char s[48];
-        snprintf(s, sizeof s, "%d of %d", u->contents_page + 1, pages);
-        T(u, 60, 674, 120, F_ITALIC, 20, 0, LEFT, 0, s);
-        T(u, 356, 668, 120, F_REGULAR, 28, 32, RIGHT, 0, "more");
-        btn(u, 376, 660, 120, 56, A_MORE, 0);
-    }
+    free(all.d);
+    free(first.d);
+    deed(u, "search", A_SEARCH_BOOK, 0);
+    turning(u, u->contents_page, pages);
 }
 #define TRACK_X 70           /* the brightness line */
 #define TRACK_W 396
@@ -548,8 +651,7 @@ Refresh ui_work(Ui *u) {
 }
 /* One switch for the radio: off here is the Kindle's airplane mode. */
 static void draw_wifi(Ui *u) {
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
-    btn(u, 30, 0, 140, 66, A_DEVICE, 1);
+    way(u, LEFT, "BACK", A_DEVICE, 1);
     T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Wi-Fi");
     bool air = u->cfg.dev.airplane();
     const char *word[2] = {"on", "off"};
@@ -571,9 +673,7 @@ static void draw_wifi(Ui *u) {
         else btn(u, 50, y - 6, 436, 56, A_NETWORK, i);
     }
     if (!air && !u->work) {
-        float w = T(u, 60, 620, 416, F_REGULAR, 30, 0, LEFT, 0, "Look again");
-        box(u, 60, 660, w, 2, INK);
-        btn(u, 40, 600, 240, 80, A_LOOK, 0);
+        deed(u, "Look again", A_LOOK, 0);
     }
 }
 static const char *const PASS_KEYS[3][3] = {
@@ -582,8 +682,7 @@ static const char *const PASS_KEYS[3][3] = {
     {"1234567890", "-_.@#$%&*!?", "+=/:;,()'\""},
 };
 static void draw_join(Ui *u) {
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
-    btn(u, 30, 0, 140, 66, A_WIFI, 0);
+    way(u, LEFT, "BACK", A_WIFI, 0);
     T(u, 56, 96, 424, F_REGULAR, 34, 42, LEFT, 0, fit(u, F_REGULAR, 34, 0, u->nets[u->net].ssid, 424));
     T(u, 56, 150, 424, F_ITALIC, 22, 30, LEFT, 0, "Its password, please.");
     /* shown as typed: there is no other way to check it on this screen */
@@ -639,8 +738,7 @@ Refresh ui_sync_line(Ui *u, const char *line) {
     return u->screen == S_SYNC ? R_PAGE : R_NONE;
 }
 static void draw_sync(Ui *u) {
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
-    btn(u, 30, 0, 140, 66, A_SYNC_DONE, 0);
+    way(u, LEFT, "BACK", A_SYNC_DONE, 0);
     T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Sync");
     bool off = u->air;
     const char *says = off ? "Wi-Fi is off." : u->sync_over ? "Closed. Come back to open it again."
@@ -654,9 +752,7 @@ static void draw_sync(Ui *u) {
         snprintf(at, sizeof at, *u->sync_address ? "at %s" : "No network yet. Join one under Wi-Fi.", u->sync_address);
         T(u, 60, 390, 416, F_ITALIC, 20, 26, LEFT, 0, at);
     }
-    float w = T(u, 60, 620, 416, F_REGULAR, 30, 0, LEFT, 0, "Done");
-    box(u, 60, 660, w, 2, INK);
-    btn(u, 40, 600, 220, 80, A_SYNC_DONE, 0);
+    deed(u, "Done", A_SYNC_DONE, 0);
 }
 bool ui_update_wanted(Ui *u) {
     if (u->updating != 1) return false;
@@ -675,9 +771,7 @@ static void draw_update(Ui *u) {
         T(u, 60, 200 + i * 44, 416, F_ITALIC, 24, 34, LEFT, 0, fit(u, F_ITALIC, 24, 0, u->update_lines[i], 416));
     if (u->updating < 3) return;                     /* nothing to press while it works */
     bool new = u->updating == 4;
-    float w = T(u, 60, 620, 416, F_REGULAR, 30, 0, LEFT, 0, new ? "Restart" : "Done");
-    box(u, 60, 660, w, 2, INK);
-    btn(u, 40, 600, 220, 80, new ? A_RESTART : A_DEVICE, 1);
+    deed(u, new ? "Restart" : "Done", new ? A_RESTART : A_DEVICE, 1);
 }
 /* A sentence on the Device page. The underlined word is the switch, and the whole line takes the finger. */
 static void sentence(Ui *u, float y, const char *lead, const char *word, Action a, int arg) {
@@ -689,9 +783,7 @@ static void sentence(Ui *u, float y, const char *lead, const char *word, Action 
 }
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
-    if (u->under == S_READ) edges(u, fraction(u));
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
-    btn(u, 30, 0, 140, 66, A_BACK, 0);
+    way(u, LEFT, "BACK", A_BACK, 0);
     /* the page says how things stand */
     sentence(u, 150, "The page is", u->dark ? "black" : "white", A_DARK, !u->dark);
     sentence(u, 222, "Wi-Fi is", d->airplane() ? "off" : "on", A_WIFI, 0);
@@ -757,18 +849,11 @@ static int dict_text(Ui *u, int page, bool draw) {
     return line ? (line + per - 1) / per : 1;
 }
 static void draw_dict(Ui *u) {
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
-    btn(u, 30, 0, 140, 70, A_BACK, 0);
+    way(u, LEFT, "BACK", A_BACK, 0);
     T(u, 56, 84, 424, F_ITALIC, 64, 80, LEFT, 0, fit(u, F_ITALIC, 64, 0, u->entry.word, 424));
     box(u, 56, 174, 424, 1, INK);
     dict_text(u, u->dict_page, true);
-    if (u->dict_pages > 1) {
-        char s[48];
-        snprintf(s, sizeof s, "%s of %s", number_word(u->dict_page + 1), number_word(u->dict_pages));
-        T(u, 56, 688, 200, F_ITALIC, 22, 0, LEFT, 0, s);
-        T(u, 280, 684, 200, F_REGULAR, 28, 34, RIGHT, 0, "more");
-        btn(u, 300, 670, 196, 54, A_MORE, 0);
-    }
+    turning(u, u->dict_page, u->dict_pages);
 }
 /* The word under a point on the reading page, without punctuation. */
 static int word_at(Ui *u, int x, int y, char *out, int max) {
@@ -890,9 +975,9 @@ static int title_lines(Ui *u, const char *s, Face f, float size, float max, char
 static void home_foot(Ui *u) {
     float wa = tw(u, F_REGULAR, 19, "ALL BOOKS", .14f), ws = tw(u, F_REGULAR, 19, "SEARCH", .14f);
     float left = 268 - (wa + 44 + ws) / 2;
-    T(u, left, 660, wa, F_REGULAR, 19, 0, LEFT, .14f, "ALL BOOKS");
-    T(u, left + wa, 660, 44, F_REGULAR, 19, 0, CENTER, 0, "\xC2\xB7");
-    T(u, left + wa + 44, 660, ws, F_REGULAR, 19, 0, LEFT, .14f, "SEARCH");
+    T(u, left, FOOT, wa, F_REGULAR, 19, 40, LEFT, .14f, "ALL BOOKS");
+    T(u, left + wa, FOOT, 44, F_REGULAR, 19, 40, CENTER, 0, "\xC2\xB7");
+    T(u, left + wa + 44, FOOT, ws, F_REGULAR, 19, 40, LEFT, .14f, "SEARCH");
     btn(u, left - 16, 644, wa + 38, 70, A_ALL, 0);
     btn(u, left + wa + 22, 644, ws + 38, 70, A_SEARCH, 0);
 }
@@ -995,13 +1080,11 @@ static void draw_home(Ui *u) {
 }
 static void header(Ui *u) {
     bool back = u->choosing && u->screen != S_CHOOSE;   /* a search on the way to choosing */
-    T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, back ? "Back" : "Library");
-    btn(u, 30, 0, 140, 66, back ? A_CHOOSE : A_HOME, 0);
+    way(u, LEFT, back ? "BACK" : "LIBRARY", back ? A_CHOOSE : A_HOME, 0);
 }
 static void all_frame(Ui *u) {
     header(u);
-    T(u, 398, 18, 90, F_REGULAR, 24, 44, RIGHT, 0, "Search");
-    btn(u, 380, 0, 140, 66, A_SEARCH, 0);
+    way(u, RIGHT, "SEARCH", A_SEARCH, 0);
     T(u, 0, 58, 536, F_REGULAR, 40, 50, CENTER, 0, "All books");
     static const struct { float x, w; const char *n; } tab[] = {
         {58, 100, "recent"}, {168, 100, "author"}, {278, 70, "title"}, {368, 110, "section"}};
@@ -1087,7 +1170,7 @@ static int balanced(Ui *u, const char *title, float size, float max, char out[][
    on it. Three sizes only: the heading, the titles, and everything that is about them. Each
    place holds its lines in its middle, close to one another and well clear of the rules. */
 #define PLACE_Y 172
-#define PLACE_H 123
+#define PLACE_H 121
 #define ABOUT 22
 #define GROUP_TITLE 28
 /* A list of books, by title or by when you read them, is a catalogue: close set, every title
@@ -1202,7 +1285,7 @@ static void draw_all(Ui *u) {
         }
     }
     if (m && !books) box(u, 48, PLACE_Y + 4 * PLACE_H, 440, 1, INK);
-    if (pages > 1) { of_pages(u, u->view_page, pages, 678); btn(u, 150, 666, 236, 58, A_MORE, 0); }
+    turning(u, u->view_page, pages);
     free(first); free(count); free(held); free(v);
 }
 
@@ -1210,8 +1293,7 @@ static void draw_all(Ui *u) {
 static void draw_section(Ui *u) {                     /* or an author's books, on the same page */
     bool by = u->author >= 0;
     header(u);
-    T(u, 366, 18, 122, F_REGULAR, 24, 44, RIGHT, 0, by ? "Authors" : "Sections");
-    btn(u, 340, 0, 180, 66, A_SECTIONS, 0);
+    way(u, RIGHT, by ? "AUTHORS" : "SECTIONS", A_SECTIONS, 0);
     if (!by && u->section >= u->lib.sections.n) return;
     int n, k = 0;
     LBook **v = sorted(u, cmp_title, &n), **held = xrealloc(NULL, sizeof *held * (size_t)(n + 1));
@@ -1234,7 +1316,7 @@ static void draw_section(Ui *u) {                     /* or an author's books, o
     int pages = title_list(u, held, k, &u->section_page, !by);
     if (!k) box(u, 48, PLACE_Y, 440, 1, INK);
     if (!k) T(u, 48, 200, 440, F_ITALIC, 24, 34, CENTER, 0, "Nothing here yet.");
-    if (pages > 1) { of_pages(u, u->section_page, pages, 678); btn(u, 150, 666, 236, 58, A_MORE, 0); }
+    turning(u, u->section_page, pages);
     free(held);
     free(v);
 }
@@ -1256,11 +1338,9 @@ static void draw_choose(Ui *u) {
     int pages = rows(u, v, n, 200, 636, &u->view_page, false, A_TAKE, titles, held, u->reveal);
     u->reveal = -1;
     if (held) {
-        float w = T(u, 60, 652, 200, F_REGULAR, 32, 42, LEFT, 0, "Done");
-        box(u, 60, 698, w, 2, INK);
-        btn(u, 40, 640, 140, 80, A_HOME, 0);
+        deed(u, "Done", A_HOME, 0);
     }
-    if (pages > 1) { of_pages(u, u->view_page, pages, 664); btn(u, 190, 650, 236, 70, A_MORE, 0); }
+    turning(u, u->view_page, pages);
     free(v);
 }
 static void draw_pick(Ui *u) {
@@ -1292,8 +1372,7 @@ static void draw_pick(Ui *u) {
         T(u, 0, y, 536, F_ITALIC, 24, 34, CENTER, 0, "Four books are in focus already.");
         T(u, 0, y + 36, 536, F_ITALIC, 24, 34, CENTER, 0, "Take one out first.");
     }
-    T(u, 0, 660, 536, F_REGULAR, 19, 0, CENTER, .14f, "BACK");
-    btn(u, 168, 640, 200, 70, A_UNPICK, 0);
+    way(u, LEFT, "BACK", A_UNPICK, 0);
 }
 
 /* A word as a book leaves, in the manner of the empty page. Any tap carries on. */
@@ -1309,8 +1388,7 @@ static void draw_farewell(Ui *u) {
 static const char *KEYS[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
 static void draw_search(Ui *u) {
     if (u->in_book) {
-        T(u, 48, 18, 120, F_REGULAR, 24, 44, LEFT, 0, "Contents");
-        btn(u, 30, 0, 160, 66, A_CONTENTS, 0);
+        way(u, LEFT, "CONTENTS", A_CONTENTS, 0);
     } else header(u);
     float w = u->query[0] ? T(u, 56, 84, 424, F_ITALIC, 64, 80, LEFT, 0, u->query) : 0;
     box(u, 56 + w + 4, 100, 2, 52, INK);
@@ -1349,7 +1427,7 @@ static void draw_found(Ui *u) {
     int held = u->choosing ? focused(u, titles) : 0;
     int pages = rows(u, v, hits, 198, 656, &u->found_page, true, u->choosing ? A_TAKE : A_OPEN, titles, held, -1);
     if (!hits) T(u, 60, 198, 416, F_ITALIC, 24, 38, LEFT, 0, "Nothing by that name.");
-    if (pages > 1) { of_pages(u, u->found_page, pages, 678); btn(u, 150, 664, 236, 60, A_MORE, 0); }
+    turning(u, u->found_page, pages);
     free(v);
 }
 /* A chapter's name over its lines, then each line with the word in the middle. */
@@ -1428,8 +1506,7 @@ static int passage_screens(Ui *u, int page, bool draw, int *after) {
     return screen + 1;
 }
 static void draw_passages(Ui *u) {
-    T(u, 48, 18, 120, F_REGULAR, 24, 44, LEFT, 0, "Search");
-    btn(u, 30, 0, 160, 66, A_SEARCH_BOOK, 0);
+    way(u, LEFT, "SEARCH", A_SEARCH_BOOK, 0);
     T(u, 0, 60, 536, F_ITALIC, 48, 56, CENTER, 0, fit(u, F_ITALIC, 48, 0, u->query, 440));
     if (!u->hits.n) {
         T(u, 0, 198, 536, F_ITALIC, 24, 38, CENTER, 0, "Not in this book.");
@@ -1442,13 +1519,7 @@ static void draw_passages(Ui *u) {
     int pages = passage_screens(u, 0, false, NULL), left = 0;
     clamp_page(&u->passage_page, pages);
     passage_screens(u, u->passage_page, true, &left);
-    if (pages > 1) {
-        char more[48];
-        if (left) snprintf(more, sizeof more, "%d more", left);
-        else snprintf(more, sizeof more, "back to the first");
-        T(u, 0, 674, 536, F_ITALIC, 22, 28, CENTER, 0, more);
-        btn(u, 150, 664, 236, 56, A_MORE, 0);
-    }
+    turning(u, u->passage_page, pages);
 }
 static void draw_sleep(Ui *u) {
     int n; LBook **v = sorted(u, cmp_recent, &n);
@@ -1477,12 +1548,12 @@ static void draw_sleep(Ui *u) {
 static void draw_bar(Ui *u) {
     u->buttons.n = 0;                                  /* only the bar answers while it is up */
     box(u, 0, 0, 536, u->screen == S_HOME ? 76 : 62, 255);
-    T(u, 60, 18, 416, F_REGULAR, 19, 0, RIGHT, .14f, "DEVICE");
+    way(u, RIGHT, "DEVICE", A_NONE, 0);
     btn(u, 0, 62, 536, 662, A_BAR_HIDE, 0);
     btn(u, 0, 0, 356, 62, A_BAR_HIDE, 0);
     btn(u, 356, 0, 180, 62, A_DEVICE, 0);
     if (u->screen == S_HOME) {                         /* the way out, where the way back is over a book */
-        T(u, 60, 18, 416, F_REGULAR, 19, 0, LEFT, .14f, "CLOSE");
+        way(u, LEFT, "CLOSE", A_NONE, 0);
         btn(u, 0, 0, 180, 62, A_CLOSE, 0);
     }
 }
@@ -1595,7 +1666,11 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_OPEN: return open_book(u, arg) ? R_FULL : R_NONE;
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
-    case A_CONTENTS: u->contents_page = u->lay_chapter / PER_CONTENTS; return go(u, S_CONTENTS);
+    case A_CONTENTS:
+        u->open_part = u->book->chapters.d[u->lay_chapter].part;
+        u->contents_find = true;
+        return go(u, S_CONTENTS);
+    case A_PART: u->open_part = arg; u->want_part = arg; u->contents_find = true; return R_PAGE;
     case A_DEVICE:
         if (!arg) u->under = u->screen == S_MENU ? S_READ : u->screen;     /* arg: back from updating */
         return go(u, S_DEVICE);
@@ -1630,7 +1705,7 @@ static Refresh act(Ui *u, Action a, int arg) {
         if (u->screen == S_DEVICE && u->under != S_READ) return go(u, u->under);
         u->page_shown = time(NULL); return go(u, S_READ);
     case A_MORE:
-        if (u->screen == S_CONTENTS) u->contents_page = (u->contents_page + 1) % ((u->book->chapters.n + PER_CONTENTS - 1) / PER_CONTENTS);
+        if (u->screen == S_CONTENTS && u->contents_pages) u->contents_page = (u->contents_page + 1) % u->contents_pages;
         else if (u->screen == S_DICT) u->dict_page = (u->dict_page + 1) % u->dict_pages;
         else if (u->screen == S_FOUND) u->found_page++;
         else if (u->screen == S_PASSAGES) u->passage_page = (u->passage_page + 1) % passage_screens(u, 0, false, NULL);

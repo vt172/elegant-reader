@@ -39,9 +39,35 @@ def structure(path):
     z.writestr("b.xhtml", f'<html><body><h1>Introduction</h1><p class="x03-Chapter-Epigraph">{T2}</p><p class="x04-Body-Text">{T1}</p><h3>Confirmation <i>Bias</i></h3><p class="x05-Head-A-Key">Keys to Human Nature</p><p>{T3}</p></body></html>')
     z.close()
 
+def parts(path, nav):
+    """A contents list with chapters nested under a part that has no text of its own."""
+    page = lambda title, body: f'<html><body><h1>{title}</h1>{body}</body></html>'
+    z = zipfile.ZipFile(path, "w")
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>')
+    for name, title, body in [("a", "Preface", f"<p>{T1}</p>"), ("b", "Book One: A Family", ""),
+                              ("c", "1. Fyodor", f"<p>{T2}</p>"), ("d", "2. Elders", f"<p>{T3}</p>")]:
+        z.writestr(f"{name}.xhtml", page(title, body))
+    if nav:
+        toc, kind = "nav.xhtml", 'properties="nav" media-type="application/xhtml+xml"'
+        z.writestr(toc, '<html><body><nav epub:type="toc"><ol><li><a href="a.xhtml">Preface</a></li>'
+                        '<li><span>Book One: A Family</span><ol><li><a href="c.xhtml">1. Fyodor</a></li>'
+                        '<li><a href="d.xhtml">2. Elders</a></li></ol></li></ol></nav></body></html>')
+    else:
+        toc, kind = "t.ncx", 'media-type="application/x-dtbncx+xml"'
+        point = lambda f, t, inside="": f'<navPoint><navLabel><text>{t}</text></navLabel><content src="{f}.xhtml"/>{inside}</navPoint>'
+        z.writestr(toc, "<ncx><navMap>" + point("a", "Preface")
+                   + point("b", "Book One: A Family", point("c", "1. Fyodor") + point("d", "2. Elders")) + "</navMap></ncx>")
+    items = "".join(f'<item id="{n}" href="{n}.xhtml" media-type="application/xhtml+xml"/>' for n in "abcd")
+    refs = "".join(f'<itemref idref="{n}"/>' for n in "abcd")
+    z.writestr("c.opf", f'<package xmlns:dc="x"><metadata><dc:title>Parts</dc:title></metadata><manifest>{items}'
+                        f'<item id="t" href="{toc}" {kind}/></manifest><spine>{refs}</spine></package>')
+    z.close()
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     structure(f"{out}/../structure.epub")
+    parts(f"{out}/../parts-ncx.epub", nav=False)
+    parts(f"{out}/../parts-nav.epub", nav=True)
     body = [T1, T2, T3] * 4 + [T4]
     chapters = [(f"CHAPTER {n}. {name}", body) for n, name in
                 [(41, "Moby Dick"), (42, "The Whiteness of the Whale"), (43, "Hark!"), (44, "The Chart")]]

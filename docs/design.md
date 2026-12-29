@@ -50,9 +50,15 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
   Justified and hyphenated.
 - **Chapter opening:** large number, italic title, three-line drop capital.
 - **Menu:** Library, Contents, Device above the page; chapter and time left below.
+- **Header:** every screen's top line is drawn by one piece of code: spaced capitals, one baseline, margins of 60.
+  Left goes back, right goes elsewhere, the middle names a page only when nothing below does.
+- **Footer:** likewise one piece of code, one baseline. What the page does in the middle (search, Done, Restart, Look
+  again); "one of three" at the left and "more" at the right. The keyboards keep their own.
 - **Over the library:** the same tap near the top brings Device; on the first page, Close too.
   The text does not move.
-- **Contents:** a printed table of contents, with "search" at the foot.
+- **Contents:** a printed table of contents, no side lines. Parts are headings (number in small italic, name large);
+  only the one you are in shows its chapters, a tap opens another. Your place in italic with a leaf. BACK in capitals,
+  as everywhere; "search" at the foot.
 - **Nothing in focus:** one sentence and "Choose a book". The chooser takes a book on a tap, with
   "Find a title" for large libraries; while a place is free the focus page offers "add another".
   With no books at all, the page says how they arrive.

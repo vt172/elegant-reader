@@ -102,13 +102,20 @@ static char *resolve(const char *base, const char *href) {
 }
 
 typedef struct { char *id, *href, *type, *props; } Item;
-typedef struct { char *file, *frag, *title; } Toc;
+typedef struct { char *file, *frag, *title; int parent, part; bool heads; } Toc;   /* parent: index, -1 at the top */
 typedef VEC(Toc) TocList;
 
-static void toc_add(TocList *t, const char *base, const char *href, const char *title) {
-    const char *h = strchr(href, '#');
-    Toc e = {resolve(base, href), xstrdup(h ? h + 1 : ""), xstrdup(title)};
+#define TOC_DEEP 16
+static void toc_add(TocList *t, const char *base, const char *href, const char *title, int parent) {
+    const char *h = href ? strchr(href, '#') : NULL;
+    Toc e = {href ? resolve(base, href) : xstrdup(""), xstrdup(h ? h + 1 : ""), xstrdup(title), parent, 0, false};
     PUSH(*t, e);
+    if (parent >= 0) t->d[parent].heads = true;
+}
+/* The nearest heading above the entry being read. */
+static int above(const int *at, int depth) {
+    for (int d = (depth > TOC_DEEP ? TOC_DEEP : depth) - 2; d >= 0; d--) if (at[d] >= 0) return at[d];
+    return -1;
 }
 static char *trimmed(Str *s) {
     while (s->n && s->d[s->n - 1] == ' ') s->d[--s->n] = 0;
@@ -119,31 +126,48 @@ static char *trimmed(Str *s) {
 static void read_ncx(TocList *toc, const char *name, const char *xml) {
     Xml x = {.p = xml}; Str text = {0}; char *label = NULL;
     bool in_text = false;
+    int at[TOC_DEEP], depth = 0;                 /* the entry open at each level */
     while (xml_next(&x, in_text ? &text : NULL)) {
-        if (!strcmp(x.name, "text")) {
+        if (!strcmp(x.name, "navPoint")) {
+            if (x.close) { if (depth) depth--; }
+            else if (!x.selfclose) { if (depth < TOC_DEEP) at[depth] = -1; depth++; }
+        } else if (!strcmp(x.name, "text")) {
             if (x.close) { Str d = {0}; str_add(&d, "", 0); decode(&d, text.d ? text.d : "", text.n); free(label); label = xstrdup(trimmed(&d)); free(d.d); }
             in_text = !x.close; text.n = 0;
         } else if (!strcmp(x.name, "content") && label) {
             char *src = attr(&x, "src");
-            if (src) toc_add(toc, name, src, label);
+            if (src) {
+                toc_add(toc, name, src, label, above(at, depth));
+                if (depth && depth <= TOC_DEEP) at[depth - 1] = toc->n - 1;
+            }
             free(src); free(label); label = NULL;
         }
     }
     free(text.d); free(label);
 }
 static void read_nav(TocList *toc, const char *name, const char *xml) {
-    Xml x = {.p = xml}; Str text = {0}; char *href = NULL; int in_nav = 0;
-    while (xml_next(&x, href ? &text : NULL)) {
+    Xml x = {.p = xml}; Str text = {0}; char *href = NULL; int in_nav = 0, reading = 0;
+    int at[TOC_DEEP], depth = 0;                 /* the entry open at each level of the lists */
+    while (xml_next(&x, reading ? &text : NULL)) {
         if (!strcmp(x.name, "nav")) {
             char *type = attr(&x, "epub:type");
             if (!x.close) in_nav = type && strstr(type, "toc"); else in_nav = 0;
             free(type);
-        } else if (in_nav && !strcmp(x.name, "a")) {
-            if (!x.close) { free(href); href = attr(&x, "href"); text.n = 0; }
-            else if (href) {
+        } else if (in_nav && !strcmp(x.name, "li")) {
+            if (x.close) { if (depth) depth--; }
+            else if (!x.selfclose) { if (depth < TOC_DEEP) at[depth] = -1; depth++; }
+        } else if (in_nav && (!strcmp(x.name, "a") || !strcmp(x.name, "span"))) {
+            bool link = x.name[0] == 'a';
+            if (!x.close && !x.selfclose) {
+                if (link) { free(href); href = attr(&x, "href"); reading = 1; text.n = 0; }
+                else if (!reading && depth && depth <= TOC_DEEP && at[depth - 1] < 0) { reading = 2; text.n = 0; }
+            } else if (x.close && reading == (link ? 1 : 2)) {   /* a span alone is a heading with no page of its own */
                 Str d = {0}; str_add(&d, "", 0); decode(&d, text.d ? text.d : "", text.n);
-                toc_add(toc, name, href, trimmed(&d));
-                free(d.d); free(href); href = NULL;
+                if (!link || href) {
+                    toc_add(toc, name, link ? href : NULL, trimmed(&d), above(at, depth));
+                    if (depth && depth <= TOC_DEEP) at[depth - 1] = toc->n - 1;
+                }
+                free(d.d); free(href); href = NULL; reading = 0;
             }
         }
     }
@@ -204,13 +228,25 @@ static void end_sub(Build *s) {
     }
     s->sub.n = 0; if (s->sub.d) s->sub.d[0] = 0;
 }
-static void read_xhtml(Build *s, const char *file, const char *xml, const TocList *toc) {
+/* The index of a heading in Book.parts, plus one. */
+static int part_of(Book *b, TocList *toc, int i) {
+    if (!toc->d[i].part) { PUSH(b->parts, xstrdup(toc->d[i].title)); toc->d[i].part = b->parts.n; }
+    return toc->d[i].part;
+}
+static void begin_chapter(Build *s, TocList *toc, int i) {
+    end_chapter(s);
+    s->ch.title = xstrdup(toc->d[i].title);
+    s->ch.opens = toc->d[i].heads;
+    int h = toc->d[i].heads ? i : toc->d[i].parent;
+    s->ch.part = h < 0 ? 0 : part_of(s->b, toc, h);
+}
+static void read_xhtml(Build *s, const char *file, const char *xml, TocList *toc) {
     const char *body = strstr(xml, "<body");
     Xml x = {.p = body ? body : xml};
     /* a contents entry without a fragment starts a chapter at the top of its file */
     for (int i = 0; i < toc->n; i++)
         if (!strcmp(toc->d[i].file, file) && !toc->d[i].frag[0]) {
-            end_chapter(s); s->ch.title = xstrdup(toc->d[i].title); break;
+            begin_chapter(s, toc, i); break;
         }
     Str raw = {0};
     for (;;) {
@@ -227,7 +263,7 @@ static void read_xhtml(Build *s, const char *file, const char *xml, const TocLis
             char *id = attr(&x, "id");
             for (int i = 0; id && i < toc->n; i++)
                 if (toc->d[i].frag[0] && !strcmp(toc->d[i].frag, id) && !strcmp(toc->d[i].file, file)) {
-                    end_chapter(s); s->ch.title = xstrdup(toc->d[i].title); break;
+                    begin_chapter(s, toc, i); break;
                 }
             free(id);
         }
@@ -353,5 +389,7 @@ void epub_free(Book *b) {
         for (int j = 0; j < b->chapters.d[i].paras.n; j++) free(b->chapters.d[i].paras.d[j]);
         free(b->chapters.d[i].paras.d); free(b->chapters.d[i].title);
     }
-    free(b->chapters.d); free(b->title); free(b->author); free(b);
+    free(b->chapters.d); for (int i = 0; i < b->parts.n; i++) free(b->parts.d[i]);
+    free(b->parts.d);
+    free(b->title); free(b->author); free(b);
 }

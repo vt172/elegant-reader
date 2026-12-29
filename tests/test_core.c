@@ -65,6 +65,16 @@ static void check_layout(const Chapter *ch, const Style *st) {
     free(want.d); free(got.d);
     layout_free(&l);
 }
+static void test_parts(void) {
+    const char *names[] = {"../parts-ncx.epub", "../parts-nav.epub"};
+    for (int k = 0; k < 2; k++) {
+        Book *b = epub_open(book(names[k]), false);
+        OK(b && b->chapters.n == 3 && b->parts.n == 1);      /* the part's empty page is not a chapter */
+        OK(!strcmp(b->parts.d[0], "Book One: A Family"));
+        OK(!b->chapters.d[0].part && b->chapters.d[1].part == 1 && b->chapters.d[2].part == 1);
+        epub_free(b);
+    }
+}
 static void test_structure(void) {
     Book *b = epub_open(book("../structure.epub"), false);
     OK(b && b->chapters.n == 2);
@@ -169,7 +179,7 @@ static void tap(Ui *u, Canvas *c, float x, float y) {
 }
 static void test_search(void) {
     Book *b = xcalloc(sizeof *b);
-    Chapter c = {xstrdup("One"), {0}};
+    Chapter c = {.title = xstrdup("One")};
     PUSH(c.paras, xstrdup("The law\xe2\x80\x94" "an \x01outlaw\x02 said\xe2\x80\x94has Laws of its own."));
     PUSH(c.paras, xstrdup("\x04" "Lawful, \x01the law\x02!"));
     PUSH(b->chapters, c);
@@ -275,9 +285,9 @@ static void test_many_by_one(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(&many);
     ui_draw(u, c);
     tap(u, c, 180, 670); tap(u, c, 210, 130);                 /* all books, by author */
-    OK(blank(c, 674, 684));                                   /* nothing runs into the page number */
+    OK(blank(c, 658, 670));                                   /* nothing runs into the footer */
     OK(blank(c, 716, 724));                                   /* nor below it */
-    tap(u, c, 268, 190); tap(u, c, 268, 690);                 /* the author's own page, and its second */
+    tap(u, c, 268, 190); tap(u, c, 440, 684);                 /* the author's own page, and its second */
     tap(u, c, 440, 40); tap(u, c, 268, 190); tap(u, c, 268, 200);   /* back, in again, and open a book */
     ui_free(u);
     for (int i = 0; i < 14; i++) { snprintf(to, sizeof to, "%s/%d.epub", dir, i); remove(to); }
@@ -333,9 +343,9 @@ static void test_choose(const Config *cfg, Canvas *c) {
     tap(u, c, 60, 35);                                        /* Back, to the list */
     tap(u, c, 100, 152); tap(u, c, 138, 537);                 /* find "e" */
     tap(u, c, 440, 700); tap(u, c, 200, 220); OK(focus_count(cfg) == 1);
-    tap(u, c, 90, 675);                                       /* Done */
+    tap(u, c, 268, 684);                                       /* Done */
     tap(u, c, 268, 436); tap(u, c, 200, 274); OK(focus_count(cfg) == 2);   /* add another */
-    tap(u, c, 90, 675);
+    tap(u, c, 268, 684);
     ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);       /* hold one: it is finished */
     tap(u, c, 268, 420); OK(focus_count(cfg) == 1);
     Library *l = xcalloc(sizeof *l);
@@ -402,7 +412,7 @@ static void test_sync(const Config *cfg, Canvas *c) {
     OK(!ui_syncing(u));
     hold(u, c, 100, 322); OK(ui_syncing(u));
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "connected"); ui_draw(u, c);
-    tap(u, c, 90, 640); OK(!ui_syncing(u) && !ui_quit(u));    /* nothing changed: back to Device */
+    tap(u, c, 268, 684); OK(!ui_syncing(u) && !ui_quit(u));    /* nothing changed: back to Device */
     ui_draw(u, c);
     hold(u, c, 100, 322);
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "address 10.0.0.2"); ui_draw(u, c);
@@ -411,7 +421,7 @@ static void test_sync(const Config *cfg, Canvas *c) {
     char path[1200];
     snprintf(path, sizeof path, "%s/retitled.txt", cfg->data_dir);
     FILE *f = fopen(path, "w"); fputs("nothing.epub\n", f); fclose(f);
-    tap(u, c, 90, 640); OK(ui_quit(u) && ui_restart(u));
+    tap(u, c, 268, 684); OK(ui_quit(u) && ui_restart(u));
     ui_free(u);
     OK(!access(path, F_OK));                                  /* left for the next start to read */
     /* tapped, the row switches sync on; it then runs from anywhere and never interrupts a book */
@@ -515,6 +525,7 @@ int main(int argc, char **argv) {
     OK(!hyph_load("assets/hyph_en_US.dic"));
     test_shown();
     test_epub();
+    test_parts();
     test_structure();
     test_hyphenation();
     test_layout();
