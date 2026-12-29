@@ -17,7 +17,7 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC, S_TITLE, S_PLATE, S_NOTES } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC, S_TITLE, S_PLATE, S_NOTES, S_HEAVY } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
@@ -77,7 +77,7 @@ struct Ui {
     Style style;
     Layout lay;
     int lay_chapter, page;                 /* page within the chapter */
-    int plate, leaf;                       /* the picture looked at; the page of notes */
+    int plate, leaf, heavy;                       /* the picture looked at; the page of notes */
     VEC(int) chapter_pages;
     time_t page_shown;
     double chapter_seconds;
@@ -306,8 +306,26 @@ static bool long_book(Ui *u, int index) {
     zip_close(z);
     return n > (u->cfg.big_book ? u->cfg.big_book : BIG_BOOK);
 }
+/* Text costs a few times its size once opened; pictures wait on the disk until seen. */
+static bool too_heavy(Ui *u, int index) {
+    long spare = u->cfg.memory ? u->cfg.memory() : 0;
+    if (spare <= 0) return false;
+    Zip *z = zip_open(u->lib.books.d[index].path);
+    long n = z ? zip_weight(z) : 0;
+    zip_close(z);
+    return n * 3 + (24L << 20) > spare;
+}
+static void forget_book(Ui *u) {
+    epub_free(u->book); layout_free(&u->lay);
+    u->book = NULL; u->cur = -1; u->lay_chapter = -1; u->chapter_pages.n = 0;
+}
 static bool open_book(Ui *u, int index) {
     if (u->cur != index || !u->book) {
+        forget_book(u);                         /* the last one's room is wanted first */
+        if (too_heavy(u, index)) {
+            u->heavy = index; u->picked_from = u->screen; u->screen = S_HEAVY;
+            return true;
+        }
         Book *bk = epub_open(u->lib.books.d[index].path, false);
         if (!bk || !bk->chapters.n) { epub_free(bk); return false; }
         epub_free(u->book);
@@ -315,8 +333,7 @@ static bool open_book(Ui *u, int index) {
         u->chapter_pages.n = 0;
         for (int i = 0; i < bk->chapters.n; i++) {
             if (u->work == 0 && u->loading && u->cfg.stop && u->cfg.stop()) {    /* thought better of it */
-                epub_free(u->book); layout_free(&u->lay);
-                u->book = NULL; u->cur = -1; u->lay_chapter = -1; u->chapter_pages.n = 0;
+                forget_book(u);
                 return false;
             }
             load_layout(u, i);
@@ -373,6 +390,12 @@ static void find_passages(Ui *u) {
 }
 
 /* ---------------- reading screens ---------------- */
+/* Unpacked, a picture takes several bytes a pixel. */
+static bool picture_fits(Ui *u, int pic) {
+    const Picture *p = &u->book->chapters.d[u->lay_chapter].pics.d[pic];
+    long spare = u->cfg.memory ? u->cfg.memory() : 0, pixels = (long)p->w * p->h;
+    return pixels <= (24L << 20) && (spare <= 0 || pixels * 6 < spare);
+}
 static char *picture_data(Ui *u, int pic, size_t *len) {
     Zip *z = zip_open(u->lib.books.d[u->cur].path);
     char *data = z ? zip_read(z, u->book->chapters.d[u->lay_chapter].pics.d[pic].name, len) : NULL;
@@ -403,7 +426,8 @@ static void draw_runs(Ui *u, int first_line, int count, float top) {
             char *data = picture_data(u, ln.pic, &len);
             int x = (int)(60 * u->s) + (u->style.width - ln.pic_w) / 2, at = (int)y + (ln.h - ln.pic_h) / 2;
             /* a caption takes the lower margin, so the picture sits against the upper one */
-            if (data) image_draw(u->c, data, len, x, at, ln.pic_w, ln.pic_h);
+            if (!picture_fits(u, ln.pic)) T(u, 60, (at + ln.pic_h / 2) / u->s - 15, 416, F_ITALIC, 20, 30, CENTER, 0, "A picture too large to show.");
+            else if (data) image_draw(u->c, data, len, x, at, ln.pic_w, ln.pic_h);
             free(data);
             /* the middle of it opens it; the sides still turn the page */
             float t = at / u->s, h = ln.pic_h / u->s;
@@ -464,7 +488,7 @@ static void draw_plate(Ui *u) {
     float y = (*cap ? 340 : 362) - h / 2;
     size_t len;
     char *data = picture_data(u, u->plate, &len);
-    if (data) image_draw(u->c, data, len, (int)((268 - w / 2) * u->s), (int)(y * u->s), (int)(w * u->s), (int)(h * u->s));
+    if (data && picture_fits(u, u->plate)) image_draw(u->c, data, len, (int)((268 - w / 2) * u->s), (int)(y * u->s), (int)(w * u->s), (int)(h * u->s));
     free(data);
     if (*cap) {
         char lines[3][200], plain[600];
@@ -515,7 +539,7 @@ static void draw_leaf(Ui *u) {
     T(u, 60, FOOT, 416, F_ITALIC, 22, 40, CENTER, 0, back);
     btn(u, 178, FOOT - 20, 180, 80, A_BACK, 0);
 }
-static float page_top(Ui *u) { return u->page ? 56 : 300; }
+static float page_top(Ui *u) { return u->page || u->book->chapters.d[u->lay_chapter].cont ? 56 : 300; }
 
 static void draw_page(Ui *u, bool folio) {
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
@@ -526,7 +550,7 @@ static void draw_page(Ui *u, bool folio) {
     if (folio)                                  /* the running head: the book, or a warning in its place */
         T(u, 60, 18, 416, F_ITALIC, 18, 0, CENTER, 0, low ? "Battery low. Time to charge."
           : fit(u, F_ITALIC, 18, 0, lib_shown(u->lib.books.d[u->cur].title), 416));
-    if (!u->page) {
+    if (!u->page && !ch->cont) {
         char num[16]; const char *name;
         split_title(ch->title, num, sizeof num, &name);
         if (num[0]) T(u, 0, 88, 536, F_REGULAR, 96, 100, CENTER, 0, num);
@@ -552,7 +576,8 @@ static void draw_page(Ui *u, bool folio) {
     draw_runs(u, pg.first, pg.count, page_top(u));
     draw_foot(u, pg);
     bool brief = ch->paras.n <= 2 && u->lay.pages.n <= 2;   /* an epigraph or part opener */
-    if (u->page == u->lay.pages.n - 1 && !brief) {      /* chapter end */
+    bool goes_on = u->lay_chapter + 1 < u->book->chapters.n && u->book->chapters.d[u->lay_chapter + 1].cont;
+    if (u->page == u->lay.pages.n - 1 && !brief && !goes_on) {      /* chapter end */
         float used = pg.used / u->s;
         float y = pg.count ? page_top(u) + used + 30 : 320;
         T(u, 0, y, 536, F_REGULAR, 40, 0, CENTER, 0, "\xE2\x9D\xA6");
@@ -648,7 +673,7 @@ static void contents_entries(Ui *u, TocRows *out) {
             TocRow e = {i, c->part, true};
             PUSH(*out, e);
         }
-        if (!c->opens) { TocRow e = {i, c->part, false}; PUSH(*out, e); }
+        if (!c->opens && !c->cont) { TocRow e = {i, c->part, false}; PUSH(*out, e); }
     }
 }
 /* A chapter's name, split over two lines if it must be. */
@@ -683,6 +708,8 @@ static void page_number(Ui *u, int chapter, float y, Face f) {
     T(u, 60, y, 416, f, 18, 30, RIGHT, 0, pg);
 }
 static void draw_contents(Ui *u) {
+    int head = u->lay_chapter;                       /* the piece being read belongs to its first */
+    while (head > 0 && u->book->chapters.d[head].cont) head--;
     way(u, LEFT, "BACK", A_BACK, 0);
     way(u, CENTER, "CONTENTS", A_BACK, 0);
     TocRows all = {0};
@@ -700,7 +727,7 @@ static void draw_contents(Ui *u) {
         if (!first.n || y + h + keep > CONTENTS_END) { PUSH(first, k); y = CONTENTS_TOP; h = entry_height(u, e, false); }
         y += h;
         const Chapter *cur = &u->book->chapters.d[u->lay_chapter];
-        if (e->heading ? cur->opens && cur->part == e->part : e->chapter == u->lay_chapter) mine = first.n - 1;
+        if (e->heading ? cur->opens && cur->part == e->part : e->chapter == head) mine = first.n - 1;
     }
     if (u->contents_find && mine >= 0) u->contents_page = mine;
     u->contents_find = false;
@@ -722,7 +749,7 @@ static void draw_contents(Ui *u) {
             if (!e->heading) label[0] = 0;
             const Chapter *cur = &u->book->chapters.d[u->lay_chapter];
             bool here = e->heading ? cur->opens && cur->part == e->part
-                                   : e->chapter == u->lay_chapter;
+                                   : e->chapter == head;
             Face f = here ? F_ITALIC : F_REGULAR;
             if (label[0]) { T(u, 60, y, 370, F_ITALIC, 17, 22, LEFT, 0, label); y += 20; }
             T(u, 60, y, 370, f, 30, 40, LEFT, 0, fit(u, f, 30, 0, name, 360));
@@ -733,7 +760,7 @@ static void draw_contents(Ui *u) {
             char num[16], label[64], line[256];
             const char *name = entry_name(u, e->chapter, num, sizeof num, label, sizeof label);
             float x = e->part ? 108 : 90, room = e->part ? 306 : 324;
-            bool here = e->chapter == u->lay_chapter;
+            bool here = e->chapter == head;
             Face f = here ? F_ITALIC : F_REGULAR;
             T(u, x - 30, y + 3, 30, f, 18, 30, LEFT, 0, num);
             int cut = title_break(u, name, room);
@@ -946,6 +973,16 @@ static void draw_title(Ui *u) {
     /* plain type, close under what it opens */
     T(u, 60, y + 132, 416, F_REGULAR, 32, 44, CENTER, 0, "Open");
     btn(u, 178, y + 112, 180, 84, A_BEGIN, 0);
+}
+static void draw_heavy(Ui *u) {
+    char lines[3][200];
+    int k = wrap(u, lib_shown(u->lib.books.d[u->heavy].title), F_REGULAR, 30, 0, 416, lines, 3);
+    way(u, LEFT, "BACK", A_BACK, 0);
+    for (int i = 0; i < k && i < 2; i++) T(u, 60, 210 + i * 40, 416, F_REGULAR, 30, 40, CENTER, 0, lines[i]);
+    T(u, 60, 320, 416, F_ITALIC, 22, 32, CENTER, 0, "Too large for the memory there is to spare.");
+    T(u, 60, 386, 416, F_REGULAR, 20, 30, CENTER, 0, "Restart and try once more. If it still will not fit,");
+    T(u, 60, 416, 416, F_REGULAR, 20, 30, CENTER, 0, "divide the book in two on your computer.");
+    deed(u, "Restart", A_RESTART, 0);
 }
 static void draw_opening(Ui *u) {
     char lines[3][200];
@@ -1769,6 +1806,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_UPDATE: draw_update(u); break;
     case S_TITLE: draw_title(u); break;
     case S_PLATE: draw_plate(u); break;
+    case S_HEAVY: draw_heavy(u); break;
     case S_NOTES: draw_leaf(u); break;
     case S_WIFI: draw_wifi(u); break;
     case S_JOIN: draw_join(u); break;
@@ -1903,7 +1941,7 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_NOTES: u->leaf = 0; return go(u, S_NOTES);
     case A_BEGIN: u->screen = S_READ; u->page_shown = time(NULL); remember(u); return R_FULL;
     case A_BACK:
-        if (u->screen == S_TITLE) return go(u, u->picked_from);
+        if (u->screen == S_TITLE || u->screen == S_HEAVY) return go(u, u->picked_from);
         if (u->screen == S_DEVICE && u->under != S_READ) return go(u, u->under);
         u->page_shown = time(NULL); return go(u, S_READ);
     case A_MORE:

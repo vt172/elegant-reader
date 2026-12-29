@@ -211,6 +211,18 @@ static bool present(Ui *u, Canvas *c, Refresh r) {
     return rc >= 0;
 }
 
+static long spare_memory(void) {
+    char line[128];
+    long kb = 0, v;
+    FILE *f = fopen("/proc/meminfo", "r");
+    while (f && fgets(line, sizeof line, f)) {
+        if (sscanf(line, "MemAvailable: %ld", &v) == 1) { kb = v; break; }
+        if (sscanf(line, "MemFree: %ld", &v) == 1 || sscanf(line, "Cached: %ld", &v) == 1) kb += v;   /* older kernels */
+    }
+    if (f) fclose(f);
+    return kb > (1L << 20) ? 1L << 30 : kb * 1024;
+}
+
 /* While a long book is being laid out nothing else reads the screen: was its foot, where "Cancel"
    stands, touched? */
 static const Touch *finger;
@@ -366,7 +378,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "device %s (%s), %ux%u\n", st.device_name, st.device_platform, st.view_width, st.view_height);
 
     Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging, networks, join},
-                  (int)st.view_width, (int)st.view_height, 0, stop_asked};
+                  (int)st.view_width, (int)st.view_height, 0, stop_asked, spare_memory};
     static char log_path[1100];              /* what the Kindle said of the networks, should the list look wrong */
     snprintf(log_path, sizeof log_path, "%s/wifi-log.txt", argv[2]);
     net_log = log_path;

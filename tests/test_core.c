@@ -110,6 +110,20 @@ static void test_layout(void) {
     OK(o.lines.n >= 2);
     layout_free(&o);
 }
+static void test_giant_chapter(void) {
+    Book *b = epub_open(book("../giant.epub"), false);
+    OK(b && b->chapters.n >= 2 && !b->chapters.d[0].cont && b->chapters.d[1].cont);
+    OK(!strcmp(b->chapters.d[1].title, b->chapters.d[0].title));
+    int paras = 0;
+    for (int i = 0; i < b->chapters.n; i++) paras += b->chapters.d[i].paras.n;
+    OK(paras == 2000);
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 56, 0};
+    Layout l;
+    layout_chapter(&b->chapters.d[1], &st, &l);
+    OK(!l.drop[0] && l.pages.n > 1);
+    layout_free(&l);
+    epub_free(b);
+}
 static void test_notes(void) {
     Book *b = epub_open(book("../noted.epub"), false);
     OK(b && b->chapters.n >= 1);
@@ -404,6 +418,7 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     ui_free(u);
 }
 
+static long no_room(void) { return 1 << 20; }
 static int asked_to_stop;
 static bool stop_now(void) { asked_to_stop++; return true; }
 static void test_long_book_and_cancel(Config *cfg, Canvas *c) {
@@ -428,6 +443,14 @@ static void test_long_book_and_cancel(Config *cfg, Canvas *c) {
     ui_free(u);
     cfg->stop = NULL;
     cfg->big_book = 0;
+    cfg->memory = no_room;                                    /* no room: said, not crashed */
+    u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 200, 672); tap(u, c, 268, 200);
+    OK(!blank(c, 320, 440) && !ui_busy(u));
+    tap(u, c, 268, 684); OK(ui_restart(u));
+    ui_free(u);
+    cfg->memory = NULL;
 }
 
 static char asked[128];
@@ -529,7 +552,7 @@ static void test_main_author(void) {
 
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
-    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0, 0};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0, 0, 0};
     char path[600];
     snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
     Ui *u = ui_new(&cfg);
@@ -597,6 +620,7 @@ int main(int argc, char **argv) {
     test_structure();
     test_hyphenation();
     test_layout();
+    test_giant_chapter();
     test_notes();
     test_library();
     test_dictionary();

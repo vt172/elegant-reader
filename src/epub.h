@@ -19,6 +19,7 @@ typedef struct {
     VEC(Note) notes;             /* in the order their marks appear */
     int part;                    /* 1 + the index in Book.parts of the part it belongs to; 0 for none */
     bool opens;                  /* it is that part's own first page */
+    bool cont;                   /* it carries on from the chapter before: one too long to hold at once */
 } Chapter;
 typedef struct {
     char *title, *author;

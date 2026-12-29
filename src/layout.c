@@ -327,7 +327,11 @@ static void paginate(const Style *st, Layout *l) {
 }
 void layout_chapter(const Chapter *ch, const Style *st, Layout *l) {
     memset(l, 0, sizeof *l);
-    pick_drop(ch, st, l);
+    Style run = *st;
+    if (ch->cont) run.first_lines = run.lines;                  /* no heading: the text simply goes on */
+    st = &run;
+    l->drop[0] = 0;
+    if (!ch->cont) pick_drop(ch, st, l);
     lay_notes(ch, st, l);
     int note = 0;
     for (int i = 0; i < ch->paras.n; i++) break_para(ch, i, st, l, &note);
