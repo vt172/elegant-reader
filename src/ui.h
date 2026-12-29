@@ -18,7 +18,9 @@ typedef struct Ui Ui;
 Ui *ui_new(const Config *cfg);
 Refresh ui_event(Ui *u, Event e);
 void ui_draw(Ui *u, Canvas *c);
-bool ui_syncing(const Ui *u);                                /* the Sync screen is open: its server should run */
+bool ui_syncing(const Ui *u);                                /* the sync server should run */
+bool ui_sync_screen(const Ui *u);                            /* its screen is open: stay awake */
+bool ui_sync_always(const Ui *u);                            /* switched on: it never times out */
 Refresh ui_sync_line(Ui *u, const char *line);               /* news from it */
 bool ui_update_wanted(Ui *u);                                /* true once: run the updater now */
 void ui_update_line(Ui *u, const char *line);                /* what it says */

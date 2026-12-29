@@ -124,7 +124,7 @@ void lib_save(const Library *l) {
     }
     bool ok = !ferror(f);
     ok = !fclose(f) && ok;
-    if (ok && !rename(tmp, l->state_path))   /* never leave a half-written state file */
+    if (ok && !rename(tmp, l->state_path) && !l->keep_retitled)   /* never leave a half-written state file */
         remove(l->retitled_path);             /* the new names are now remembered */
 }
 void lib_open(Library *l, const char *data_dir, const char *asset_dir) {

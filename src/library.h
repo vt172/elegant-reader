@@ -25,6 +25,7 @@ typedef struct {
     int next_deal;
     double words_read, seconds_read;
     char state_path[1024], retitled_path[1024];
+    bool keep_retitled;      /* the computer has been in: its new names are for the next start to read */
 } Library;
 void lib_open(Library *l, const char *data_dir, const char *asset_dir);
 void lib_set_focus(Library *l, const char *const *titles, int n);   /* four at most; saved at once */

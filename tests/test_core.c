@@ -159,6 +159,10 @@ static int wifi, air, light = 12;
 static int gw(void) { return wifi; } static void sw(int v) { wifi = v; }
 static int ga(void) { return air; } static void sa(int v) { air = v; }
 static int gl(void) { return light; } static void sl(int v) { light = v; }
+static void hold(Ui *u, Canvas *c, float x, float y) {
+    ui_event(u, (Event){E_HOLD, (int)(x * 2), (int)(y * 2), (int)(x * 2), (int)(y * 2)});
+    ui_draw(u, c);
+}
 static void tap(Ui *u, Canvas *c, float x, float y) {
     ui_event(u, (Event){E_TAP, (int)(x * 2), (int)(y * 2), (int)(x * 2), (int)(y * 2)});
     ui_draw(u, c);
@@ -350,7 +354,7 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, device: no book is open */
-    tap(u, c, 100, 452);                                      /* Wi-Fi */
+    hold(u, c, 100, 182);                                      /* Wi-Fi */
     ui_work(u); ui_draw(u, c);
     tap(u, c, 450, 122); OK(air == 1);                        /* "off" */
     tap(u, c, 396, 122); OK(air == 0);                        /* "on" */
@@ -375,7 +379,7 @@ static void test_wifi(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
-    tap(u, c, 100, 452); OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
+    hold(u, c, 100, 182); OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
     tap(u, c, 100, 226);                                        /* the locked one */
     for (int i = 0; i < 8; i++) tap(u, c, 34, 500);             /* q */
     tap(u, c, 470, 690); OK(ui_busy(u)); ui_work(u);
@@ -392,30 +396,43 @@ static void test_wifi(const Config *cfg, Canvas *c) {
 /* The author is one person, said the way a reader would say it. */
 /* Sync: the screen follows what its server says, and after a change it starts afresh without writing. */
 static void test_sync(const Config *cfg, Canvas *c) {
-    char paired[1200];
-    snprintf(paired, sizeof paired, "%s/sync-paired", cfg->data_dir);
-    remove(paired);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
     OK(!ui_syncing(u));
-    tap(u, c, 100, 520); OK(ui_syncing(u));
+    hold(u, c, 100, 246); OK(ui_syncing(u));
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "connected"); ui_draw(u, c);
     tap(u, c, 90, 640); OK(!ui_syncing(u) && !ui_quit(u));    /* nothing changed: back to Device */
     ui_draw(u, c);
-    tap(u, c, 100, 520);                                      /* paired now: no code until asked for */
+    hold(u, c, 100, 246);
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "address 10.0.0.2"); ui_draw(u, c);
-    OK(blank(c, 300, 410));
-    tap(u, c, 150, 272); ui_draw(u, c); OK(!blank(c, 300, 410));
+    OK(!blank(c, 300, 410));                                  /* the code is there every time */
     ui_sync_line(u, "changed"); ui_draw(u, c);
     char path[1200];
-    snprintf(path, sizeof path, "%s/state.tsv", cfg->data_dir);
-    FILE *f = fopen(path, "a"); fputs("# from the computer\n", f); fclose(f);
+    snprintf(path, sizeof path, "%s/retitled.txt", cfg->data_dir);
+    FILE *f = fopen(path, "w"); fputs("nothing.epub\n", f); fclose(f);
     tap(u, c, 90, 640); OK(ui_quit(u) && ui_restart(u));
     ui_free(u);
-    char *now = read_file(path, NULL);
-    OK(now && strstr(now, "# from the computer"));
-    free(now);
+    OK(!access(path, F_OK));                                  /* left for the next start to read */
+    /* tapped, the row switches sync on; it then runs from anywhere and never interrupts a book */
+    u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);
+    tap(u, c, 100, 246);
+    OK(ui_syncing(u) && ui_sync_always(u) && !ui_sync_screen(u));
+    tap(u, c, 100, 182); OK(cfg->dev.airplane() && !ui_syncing(u));
+    tap(u, c, 100, 182); OK(!cfg->dev.airplane() && ui_syncing(u));
+    tap(u, c, 60, 30);                                        /* Back to the library */
+    ui_sync_line(u, "changed"); OK(!ui_quit(u));
+    ui_sync_line(u, "settled"); OK(ui_quit(u) && ui_restart(u));
+    ui_free(u);
+    u = ui_new(cfg);                                          /* it is remembered */
+    OK(ui_sync_always(u));
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);
+    tap(u, c, 100, 246);
+    OK(!ui_syncing(u));
+    ui_free(u);
 }
 
 static void test_main_author(void) {
@@ -475,12 +492,12 @@ static void test_ui(const char *assets) {
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
     tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
-    tap(u, &c, 100, 452); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
+    hold(u, &c, 100, 182); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
     tap(u, &c, 450, 122); OK(air == 1);
     tap(u, &c, 396, 122); OK(air == 0);
     ui_work(u); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back, to Device */
-    ui_event(u, (Event){E_SWIPE, 952, 524, 536, 524}); OK(light == 24);
+    ui_event(u, (Event){E_SWIPE, 952, 1232, 536, 1232}); OK(light == 24);
     ui_event(u, (Event){E_SLEEP, 0, 0, 0, 0}); ui_draw(u, &c);
     ui_event(u, (Event){E_WAKE, 0, 0, 0, 0}); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back */

@@ -27,6 +27,7 @@
 static const char *root;
 static char code[8];
 static int wrong;                             /* tries with the wrong code */
+static time_t touched;                        /* when the files last changed; 0 once said to be settled */
 
 static void say(const char *line) { puts(line); fflush(stdout); }
 
@@ -176,7 +177,7 @@ static void serve(int fd) {
     given = given ? given + 9 : "";
     while (*given == ' ') given++;
     if (strncmp(given, code, 6) || isdigit((unsigned char)given[6])) { wrong++; reply(fd, "403 Forbidden", ""); return; }
-    static bool met, changed;
+    static bool met;
     if (!met) { met = true; say("connected"); }
 
     if (!strcmp(method, "GET") && !strcmp(target, "/free")) {
@@ -205,7 +206,7 @@ static void serve(int fd) {
         done = !mkdir(full, 0755);
         reply(fd, done ? "200 OK" : "500 Error", "");
     } else reply(fd, "400 Bad Request", "");
-    if (done && !changed) { changed = true; say("changed"); }
+    if (done) { if (!touched) say("changed"); touched = time(NULL); }
 }
 
 /* Six digits, kept, so that the computer need only be told once. */
@@ -229,6 +230,7 @@ static bool load_code(void) {
 /* the address other things on the Wi-Fi would use */
 static void address(void) {
     struct ifaddrs *all, *a;
+    static char told[INET_ADDRSTRLEN];                /* said again only when it changes */
     char ip[INET_ADDRSTRLEN] = "", line[64];
     if (getifaddrs(&all)) return;
     for (a = all; a; a = a->ifa_next) {
@@ -237,7 +239,7 @@ static void address(void) {
         inet_ntop(AF_INET, &((struct sockaddr_in *)a->ifa_addr)->sin_addr, ip, sizeof ip);
     }
     freeifaddrs(all);
-    if (*ip) { snprintf(line, sizeof line, "address %s", ip); say(line); }
+    if (strcmp(ip, told)) { snprintf(told, sizeof told, "%s", ip); snprintf(line, sizeof line, "address %s", ip); say(line); }
 }
 
 int main(int argc, char **argv) {
@@ -260,6 +262,8 @@ int main(int argc, char **argv) {
     struct pollfd p[2] = {{s, POLLIN, 0}, {u, POLLIN, 0}};
     time_t last = time(NULL);
     while (wrong < 10 && time(NULL) - last < idle) {
+        if (touched && time(NULL) - touched >= 5) { touched = 0; say("settled"); }
+        address();                                       /* Wi-Fi may come up after we do */
         if (poll(p, 2, 1000) <= 0) continue;
         if (p[1].revents & POLLIN) {                     /* "who is there?" */
             char ask[64];

@@ -239,6 +239,10 @@ static void update(Ui *u, Canvas *c, const Config *cfg) {
 /* The server behind the Sync screen: a program beside the reader, run only while the screen is open. */
 #define SYNC_PORT "8737"
 static struct { pid_t pid; int fd; size_t n; char buf[256]; } server = {0, -1, 0, ""};
+static bool awake;                            /* asleep, it could not be reached: only its screen insists */
+static void stay_awake(bool on) {
+    if (on != awake) prop_set("com.lab126.powerd", "preventScreenSaver", awake = on);
+}
 static void door(const char *what) {          /* the Kindle refuses incoming connections unless told */
     char cmd[200];
     for (int i = 0; i < 2; i++) {
@@ -253,9 +257,8 @@ static void sync_stop(void) {
     if (server.fd >= 0) close(server.fd);
     server.pid = 0; server.fd = -1;
     door("-D");
-    prop_set("com.lab126.powerd", "preventScreenSaver", 0);
 }
-static void sync_start(const Config *cfg) {
+static void sync_start(const Config *cfg, bool always) {
     int out[2];
     if (get_air() || pipe(out)) return;
     if (!get_wifi()) set_wifi(1);
@@ -268,7 +271,7 @@ static void sync_start(const Config *cfg) {
         close(out[0]); close(out[1]);
         char bin[1200];
         snprintf(bin, sizeof bin, "%s/../wifi-sync", cfg->asset_dir);
-        execl(bin, bin, "/mnt/us", SYNC_PORT, (char *)NULL);
+        execl(bin, bin, "/mnt/us", SYNC_PORT, always ? "2000000000" : "600", (char *)NULL);
         printf("closed\n");
         fflush(stdout);
         _exit(127);
@@ -276,13 +279,12 @@ static void sync_start(const Config *cfg) {
     close(out[1]);
     if (server.pid < 0) { close(out[0]); server.pid = 0; door("-D"); return; }
     server.fd = out[0];
-    prop_set("com.lab126.powerd", "preventScreenSaver", 1);     /* asleep, it could not be reached */
 }
 static Refresh sync_read(Ui *u) {
     Refresh r = R_NONE;
     size_t at = server.n < sizeof server.buf - 1 ? server.n : 0;
     ssize_t got = read(server.fd, server.buf + at, sizeof server.buf - 1 - at);
-    if (got <= 0) { close(server.fd); server.fd = -1; prop_set("com.lab126.powerd", "preventScreenSaver", 0); return r; }
+    if (got <= 0) { close(server.fd); server.fd = -1; return r; }
     server.n = at + (size_t)got;
     server.buf[server.n] = 0;
     for (char *nl; (nl = strchr(server.buf, '\n')); ) {
@@ -333,8 +335,9 @@ int main(int argc, char **argv) {
     bool asleep = false;
     char pbuf[256];
     while (!stop && !ui_quit(u)) {
-        if (ui_syncing(u) && !server.pid) sync_start(&cfg);
+        if (ui_syncing(u) && !server.pid) sync_start(&cfg, ui_sync_always(u));
         if (!ui_syncing(u)) sync_stop();
+        stay_awake(server.fd >= 0 && ui_sync_screen(u));
         p[2].fd = server.fd;
         p[2].revents = 0;
         if (poll(p, 3, -1) < 0 && errno != EINTR) break;
@@ -393,6 +396,7 @@ int main(int argc, char **argv) {
         if (ui_busy(u)) present(u, &c, ui_work(u));          /* the screen has said so; now do it */
     }
     sync_stop();
+    stay_awake(false);
     ioctl(touch.fd, EVIOCGRAB, 0);
     if (power) { if (system("killall lipc-wait-event >/dev/null 2>&1")) {} pclose(power); }
     int code = ui_restart(u) ? 75 : 0;

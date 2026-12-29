@@ -79,5 +79,6 @@ The name is part of `VERSION`.
 | 0.55.2 | Calvino | The app never opens blank: it shows its page at once and says what it is waiting for |
 | 0.55.3 | Calvino | The Mac app is built so that macOS lets it reach the Kindle over Wi-Fi |
 | 0.55.4 | Calvino | Once paired, the Sync screen no longer shows the code |
+| 0.56 | Dickinson | Tap Wi-Fi or Sync to switch it, hold to open it; Sync can stay on; brightness moves to the foot |
 
-Next: D.
+Next: E.

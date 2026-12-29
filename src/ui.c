@@ -23,7 +23,7 @@ typedef enum {
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
     A_UPDATE, A_RESTART,
     A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
-    A_SYNC, A_SYNC_DONE, A_SYNC_CODE
+    A_SYNC, A_SYNC_DONE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -55,8 +55,9 @@ struct Ui {
     int work;                              /* 1: look round, 2: join */
     bool refused;
     char sync_code[8], sync_address[40];
-    bool sync_met, sync_over, sync_paired;   /* paired: a computer has been in before, and needs no telling */
-    bool stale;                            /* the computer changed the files: what we remember must not be written over them */
+    bool sync_met, sync_over;
+    bool stale, settled;                   /* the computer changed the files; settled: and has finished */
+    bool sync_on, air;                     /* sync stays open while reading; air: Wi-Fi is off */
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
     Hits hits;
@@ -75,7 +76,8 @@ struct Ui {
     Entry entry;
     int dict_pages;
 };
-static void save(Ui *u) { if (!u->stale) lib_save(&u->lib); }
+static bool d_air(const Ui *u) { return u->cfg.dev.airplane() != 0; }
+static void save(Ui *u) { u->lib.keep_retitled = u->stale; lib_save(&u->lib); }
 
 /* ---------------- drawing helpers, in mockup units ---------------- */
 typedef enum { LEFT, CENTER, RIGHT } Align;
@@ -501,7 +503,7 @@ static void device_row(Ui *u, float y, const char *name, const char *stands, Act
 }
 #define TRACK_X 70           /* the brightness line */
 #define TRACK_W 396
-#define TRACK_Y 262
+#define TRACK_Y 616
 /* The Kindle answers in blocks headed "Hash Index: n", one "name = value" to a line.
    A name seen twice (two bands) is listed once. */
 static int wifi_add(Network *out, int n, int max, const Network *w) {
@@ -620,36 +622,40 @@ static void draw_join(Ui *u) {
     btn(u, 426, 664, 90, 50, A_JOIN, 0);
 }
 
-bool ui_syncing(const Ui *u) { return u->screen == S_SYNC || (u->screen == S_SLEEP && u->back == S_SYNC); }
+static void begin_again(Ui *u);
+bool ui_sync_screen(const Ui *u) { return u->screen == S_SYNC || (u->screen == S_SLEEP && u->back == S_SYNC); }
+bool ui_syncing(const Ui *u) { return !u->air && (u->sync_on || ui_sync_screen(u)); }
+bool ui_sync_always(const Ui *u) { return u->sync_on; }
+static void set_sync(Ui *u, bool on) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/sync-on", u->cfg.data_dir);
+    if (on) { FILE *f = fopen(path, "w"); if (f) fclose(f); }
+    else remove(path);
+    u->sync_on = on; u->sync_met = u->sync_over = false;
+}
 Refresh ui_sync_line(Ui *u, const char *line) {
     if (!strncmp(line, "code ", 5)) snprintf(u->sync_code, sizeof u->sync_code, "%.6s", line + 5);
     else if (!strncmp(line, "address ", 8)) snprintf(u->sync_address, sizeof u->sync_address, "%.39s", line + 8);
     else if (!strcmp(line, "connected")) {
         u->sync_met = true;
-        char path[1200];                          /* remembered: next time the screen can be quiet */
-        snprintf(path, sizeof path, "%s/sync-paired", u->cfg.data_dir);
-        FILE *f = fopen(path, "w");
-        if (f) fclose(f);
-    }
-    else if (!strcmp(line, "changed")) u->stale = true;
-    else if (!strcmp(line, "closed")) u->sync_over = true;
+    } else if (!strcmp(line, "changed")) { u->stale = true; u->settled = false; }
+    else if (!strcmp(line, "settled") && u->stale) {
+        u->settled = u->screen != S_SYNC;          /* on its own screen, Done does it */
+        if (u->screen == S_HOME || u->screen == S_ALL) begin_again(u);
+    } else if (!strcmp(line, "closed")) u->sync_over = true;
     return u->screen == S_SYNC ? R_PAGE : R_NONE;
 }
 static void draw_sync(Ui *u) {
     T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
     btn(u, 30, 0, 140, 66, A_SYNC_DONE, 0);
     T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Sync");
-    bool off = u->cfg.dev.airplane();
+    bool off = u->air;
     const char *says = off ? "Wi-Fi is off." : u->sync_over ? "Closed. Come back to open it again."
+        : u->sync_on ? "On. Your computer may come in at any time."
         : u->sync_met ? "Your computer is here." : "Waiting for your computer.";
     T(u, 60, 154, 416, F_ITALIC, 22, 30, LEFT, 0, says);
-    bool open = !off && !u->sync_over && !u->sync_met;
-    if (open && u->sync_paired) {
-        T(u, 60, 260, 416, F_ITALIC, 20, 26, LEFT, 0, "New computer? Show the code.");
-        btn(u, 40, 244, 456, 58, A_SYNC_CODE, 0);
-        if (!*u->sync_address && *u->sync_code) T(u, 60, 320, 416, F_ITALIC, 20, 26, LEFT, 0, "No network yet. Join one under Wi-Fi.");
-    } else if (open && *u->sync_code) {
-        T(u, 60, 260, 416, F_ITALIC, 22, 30, LEFT, 0, "If it asks, the code is");
+    if (!off && !u->sync_over && *u->sync_code) {
+        T(u, 60, 260, 416, F_ITALIC, 20, 26, LEFT, 0, "The code, if it asks:");
         T(u, 60, 300, 416, F_REGULAR, 58, 72, LEFT, .14f, u->sync_code);
         char at[64];
         snprintf(at, sizeof at, *u->sync_address ? "at %s" : "No network yet. Join one under Wi-Fi.", u->sync_address);
@@ -686,28 +692,29 @@ static void draw_device(Ui *u) {
     T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
     btn(u, 30, 0, 140, 66, A_BACK, 0);
     /* one left edge, as on the Wi-Fi and Update screens it leads to */
-    T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Device");
-    T(u, 60, 194, 416, F_REGULAR, 24, 44, LEFT, 0, "Brightness");
+    T(u, 276, 18, 200, F_ITALIC, 24, 44, RIGHT, 0, "Device");   /* a name, not a heading: the rows want the room */
+    /* brightness at the foot, where a thumb already is */
+    T(u, 60, TRACK_Y - 68, 416, F_REGULAR, 24, 44, LEFT, 0, "Brightness");
     float x = TRACK_X + TRACK_W * d->light() / 24.0f;
     box(u, TRACK_X, TRACK_Y, TRACK_W, 1, INK);
     box(u, TRACK_X, TRACK_Y - 1, x - TRACK_X, 3, INK);
     gfx_circle(u->c, (int)(x * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
-    T(u, 60, 282, 80, F_ITALIC, 20, 26, LEFT, 0, "dim");
-    T(u, 396, 282, 80, F_ITALIC, 20, 26, RIGHT, 0, "bright");
-    /* three rows of one make: the name, then where it stands */
+    T(u, 60, TRACK_Y + 20, 80, F_ITALIC, 20, 26, LEFT, 0, "dim");
+    T(u, 396, TRACK_Y + 20, 80, F_ITALIC, 20, 26, RIGHT, 0, "bright");
+    /* rows of one make: the name, then where it stands */
     char number[80];
     char *named = strchr(u->version, ' ');
     if (named) snprintf(number, sizeof number, "%.*s, \xE2\x80\x9C%s\xE2\x80\x9D", (int)(named - u->version), u->version, named + 1);
     else snprintf(number, sizeof number, "%s", u->version);
-    device_row(u, 366, "Dark mode", u->dark ? "on" : "off", A_DARK, !u->dark);
-    device_row(u, 430, "Wi-Fi", d->airplane() ? "off" : "on", A_WIFI, 0);
-    device_row(u, 494, "Sync", "over Wi-Fi", A_SYNC, 0);
-    device_row(u, 558, "Update", number, A_UPDATE, 0);
+    device_row(u, 96, "Dark mode", u->dark ? "on" : "off", A_DARK, !u->dark);
+    device_row(u, 160, "Wi-Fi", d->airplane() ? "off" : "on", A_WIFI, 0);
+    device_row(u, 224, "Sync", u->sync_on && !d->airplane() ? "on" : "off", A_SYNC, 0);
+    device_row(u, 288, "Update", number, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
         char pct[40];
         snprintf(pct, sizeof pct, d->charging() ? "charging, %d%%" : "battery %d%%", battery > 100 ? 100 : battery);
-        T(u, 60, 650, 416, F_ITALIC, 20, 26, LEFT, 0, pct);
+        T(u, 60, 364, 416, F_ITALIC, 20, 26, LEFT, 0, pct);
     }
 }
 
@@ -1504,8 +1511,11 @@ void ui_draw(Ui *u, Canvas *c) {
     }
     if (u->bar) draw_bar(u);
 }
+/* What the computer brought is read by starting again, at a moment that interrupts nothing. */
+static void begin_again(Ui *u) { u->restart = u->quit = true; }
 static Refresh go(Ui *u, Screen s) {
     if (s == S_HOME) u->choosing = false;
+    if (s == S_HOME && u->settled) begin_again(u);
     u->screen = s; return R_PAGE;
 }
 
@@ -1598,16 +1608,11 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_JOIN: if (strlen(u->pass) < 8) return R_NONE; u->work = 2; return go(u, S_WIFI);
     case A_SYNC:
         save(u);                                  /* the computer reads what is on disk */
-        u->sync_code[0] = u->sync_address[0] = 0; u->sync_met = u->sync_over = false;
-        {
-            char path[1200];
-            snprintf(path, sizeof path, "%s/sync-paired", u->cfg.data_dir);
-            u->sync_paired = !access(path, F_OK);
-        }
+        if (!u->sync_on) { u->sync_code[0] = u->sync_address[0] = 0; u->sync_met = u->sync_over = false; }
+        u->air = d->airplane();
         return go(u, S_SYNC);
-    case A_SYNC_CODE: u->sync_paired = false; return R_PAGE;
     case A_SYNC_DONE:
-        if (u->stale) { u->restart = u->quit = true; return R_NONE; }   /* start again, and see what it brought */
+        if (u->stale) { begin_again(u); return R_NONE; }          /* see what it brought */
         return go(u, S_DEVICE);
     case A_UPDATE: u->nupdate = 0; u->updating = 1; return go(u, S_UPDATE);
     case A_RESTART: u->restart = u->quit = true; return R_NONE;
@@ -1628,18 +1633,33 @@ static Refresh act(Ui *u, Action a, int arg) {
         return R_PAGE;
     case A_RADIO:
         if (arg == !d->airplane()) return R_NONE;
-        d->set_airplane(!arg);
+        d->set_airplane(!arg); u->air = !arg;
         u->nnets = 0; u->refused = false; u->work = arg;          /* on: look round at once */
         return R_PAGE;
     case A_DARK: if (u->dark == (arg != 0)) return R_NONE; u->dark = arg; return R_FULL;
     default: return R_NONE;
     }
 }
+/* Wi-Fi and Sync on the Device page: a tap switches them. */
+static Refresh flip(Ui *u, Action a) {
+    Device *d = &u->cfg.dev;
+    u->air = d_air(u);
+    if (a == A_WIFI) { d->set_airplane(!u->air); u->air = !u->air; }
+    else if (u->sync_on && !u->air) set_sync(u, false);
+    else {
+        if (u->air) { d->set_airplane(0); u->air = false; }
+        set_sync(u, true);
+    }
+    return R_PAGE;
+}
 static Refresh tap(Ui *u, int x, int y) {
     float mx = x / u->s, my = y / u->s;
     for (int i = u->buttons.n - 1; i >= 0; i--) {
         Button b = u->buttons.d[i];
-        if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) return act(u, b.a, b.arg);
+        if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) {
+            if (u->screen == S_DEVICE && (b.a == A_WIFI || b.a == A_SYNC)) return flip(u, b.a);
+            return act(u, b.a, b.arg);
+        }
     }
     if (u->screen == S_READ) {
         if (my < 90) return go(u, S_MENU);
@@ -1703,6 +1723,7 @@ Refresh ui_event(Ui *u, Event e) {
             for (int i = u->buttons.n - 1; i >= 0; i--) {
                 Button b = u->buttons.d[i];
                 if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) {
+                    if (u->screen == S_DEVICE && (b.a == A_WIFI || b.a == A_SYNC)) return act(u, b.a, b.arg);   /* held: its screen */
                     if (b.a != A_OPEN) break;
                     u->from = u->screen; u->pick = b.arg;
                     return go(u, S_PICK);
@@ -1759,6 +1780,9 @@ Ui *ui_new(const Config *cfg) {
     st->drop_px = (int)((2 * st->line_h + 0.65f * st->px) / 0.65f);
     st->end_lines = (int)(170 * u->s / st->line_h) + 1;
     lib_open(&u->lib, cfg->data_dir, cfg->asset_dir);
+    snprintf(path, sizeof path, "%s/sync-on", cfg->data_dir);
+    u->sync_on = !access(path, F_OK);
+    u->air = cfg->dev.airplane() != 0;
     lib_scan(&u->lib, cfg->books_dir);
     save(u);
     return u;
