@@ -16,41 +16,30 @@ static void draw_bar(Ui *u) {
         btn(u, 0, 0, 180, 62, A_CLOSE, 0);
     }
 }
-static bool library_page(Screen s) {
-    return s == S_HOME || s == S_ALL || s == S_SECTION || s == S_SEARCH || s == S_FOUND || s == S_PICK || s == S_CHOOSE;
-}
+static void draw_read(Ui *u) { draw_page(u, true); }
+/* Every screen: how it is drawn, and whether it is a page of the library, where a tap along the top
+   brings up the bar. */
+static const struct { void (*draw)(Ui *); bool library; } SCREENS[S_COUNT] = {
+    [S_HOME] = {draw_home, true},       [S_ALL] = {draw_all, true},
+    [S_SECTION] = {draw_section, true}, [S_PICK] = {draw_pick, true},
+    [S_CHOOSE] = {draw_choose, true},   [S_SEARCH] = {draw_search, true},
+    [S_FOUND] = {draw_found, true},     [S_FAREWELL] = {draw_farewell},
+    [S_PASSAGES] = {draw_passages},     [S_TITLE] = {draw_title},
+    [S_READ] = {draw_read},             [S_MENU] = {draw_menu},
+    [S_CONTENTS] = {draw_contents},     [S_DICT] = {draw_dict},
+    [S_PLATE] = {draw_plate},           [S_NOTES] = {draw_leaf},
+    [S_HEAVY] = {draw_heavy},           [S_DEVICE] = {draw_device},
+    [S_UPDATE] = {draw_update},         [S_WIFI] = {draw_wifi},
+    [S_JOIN] = {draw_join},             [S_SYNC] = {draw_sync},
+    [S_SLEEP] = {draw_sleep},
+};
 void ui_draw(Ui *u, Canvas *c) {
     u->c = c;
     u->s = c->w / 536.0f;
     u->buttons.n = 0;
     gfx_fill(c, 0, 0, c->w, c->h, 255);
-    if (u->work == 3) draw_opening(u);
-    else
-    switch (u->screen) {
-    case S_HOME: draw_home(u); break;
-    case S_ALL: draw_all(u); break;
-    case S_SECTION: draw_section(u); break;
-    case S_PICK: draw_pick(u); break;
-    case S_CHOOSE: draw_choose(u); break;
-    case S_FAREWELL: draw_farewell(u); break;
-    case S_SEARCH: draw_search(u); break;
-    case S_FOUND: draw_found(u); break;
-    case S_PASSAGES: draw_passages(u); break;
-    case S_READ: draw_page(u, true); break;
-    case S_MENU: draw_menu(u); break;
-    case S_CONTENTS: draw_contents(u); break;
-    case S_DEVICE: draw_device(u); break;
-    case S_DICT: draw_dict(u); break;
-    case S_UPDATE: draw_update(u); break;
-    case S_TITLE: draw_title(u); break;
-    case S_PLATE: draw_plate(u); break;
-    case S_HEAVY: draw_heavy(u); break;
-    case S_NOTES: draw_leaf(u); break;
-    case S_WIFI: draw_wifi(u); break;
-    case S_JOIN: draw_join(u); break;
-    case S_SYNC: draw_sync(u); break;
-    case S_SLEEP: draw_sleep(u); break;
-    }
+    if (u->work == 3) draw_opening(u);                  /* a long book on its way */
+    else SCREENS[u->screen].draw(u);
     if (u->bar) draw_bar(u);
 }
 /* What the computer brought is read by starting again, at a moment that interrupts nothing. */
@@ -234,7 +223,7 @@ static Refresh tap(Ui *u, int x, int y) {
         if (my < 90) return go(u, S_MENU);
         return turn(u, mx < 134 ? -1 : 1);
     }
-    if (my < 90 && library_page(u->screen)) { u->bar = true; return R_PAGE; }
+    if (my < 90 && SCREENS[u->screen].library) { u->bar = true; return R_PAGE; }
     return R_NONE;
 }
 static void set_light(Ui *u, int v) { u->cfg.dev.set_light(v < 0 ? 0 : v > 24 ? 24 : v); }

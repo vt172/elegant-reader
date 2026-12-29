@@ -27,7 +27,7 @@ run installs Python and libmtp. Quit OpenMTP first.
     sh companion/start.command check   # can the Mac talk to the Kindle?
     sh companion/start.command         # the app
 
-To publish an update: raise `VERSION`, `make package`, `sh tools/release.sh "what changed"`, commit and push.
+To publish an update: `make release V="…" NOTES="…"`, then commit and push. See `docs/develop.md`.
 
 Without the cable, with the Kindle on the same Wi-Fi as the Mac: on Device, hold **Sync** to open its screen,
 or tap it to leave it on while you read (new books appear once you are back in the library; it pauses while the

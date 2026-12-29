@@ -20,6 +20,27 @@ build/test_core: $(CORE) tests/test_core.c src/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined $$(pkg-config --cflags $(HOST_PKG)) $(CORE) tests/test_core.c -o $@ $$(pkg-config --libs $(HOST_PKG)) -lm
 
+# A tidy-up should change nothing you can see: save the screens before it, compare them after.
+build/screens: $(CORE) tests/test_core.c tests/screens.c src/*.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $$(pkg-config --cflags $(HOST_PKG)) $(CORE) tests/test_core.c tests/screens.c -Wl,--wrap=ui_draw -o $@ $$(pkg-config --libs $(HOST_PKG)) -lm
+
+screens-now: build/screens
+	rm -rf build/test-data build/screens.now
+	python3 tools/make_test_books.py build/test-books >/dev/null
+	SCREENS=build/screens.now ./build/screens assets build/test-books build/test-data >/dev/null
+
+screens-save: screens-now
+	cp build/screens.now build/screens.saved
+	@wc -l < build/screens.saved | xargs echo screens saved
+
+screens: screens-now
+	@cmp -s build/screens.saved build/screens.now && echo "every screen as saved" || { echo "screens differ (or none saved: make screens-save)"; exit 1; }
+
+.PHONY: release screens screens-now screens-save
+release:
+	sh tools/release_prepare.sh "$(V)" "$(NOTES)"
+
 test-companion:
 	sh companion/tests/run.sh
 
