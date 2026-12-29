@@ -228,7 +228,7 @@ class Companion:
             for host in hosts():
                 device = WifiDevice(host, known["code"], port)
                 answered = device.connect()
-                self.note(f"wifi: {host} {'answered' if answered else 'did not answer'}")
+                self.note(f"wifi: {host} answered" if answered else f"wifi: {host} did not answer ({device.why})")
                 if answered:
                     self.device = device
                     self._save("wifi.json", {**known, "host": host})

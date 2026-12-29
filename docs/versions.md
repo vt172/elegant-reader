@@ -77,5 +77,6 @@ The name is part of `VERSION`.
 | 0.55 | Calvino | Sync the app and the reader over Wi-Fi |
 | 0.55.1 | Calvino | Wi-Fi lists the networks around; the library shortcut cannot stop an update |
 | 0.55.2 | Calvino | The app never opens blank: it shows its page at once and says what it is waiting for |
+| 0.55.3 | Calvino | The Mac app is built so that macOS lets it reach the Kindle over Wi-Fi |
 
 Next: D.

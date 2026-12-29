@@ -334,16 +334,19 @@ class WifiDevice(Base):
                         raise DeviceError("The connection dropped part way. Try again.")
                 return None
             return answer.read()
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException) as e:
+            self.why = f"{type(e).__name__}: {e}"
             raise DeviceError("The Kindle stopped answering. Is Sync still open on it?")
         finally:
             link.close()
 
     def connect(self):
+        self.why = ""
         try:
             self._free = int(self._ask("GET", "free", wait=3))
             return True
-        except (DeviceError, ValueError):
+        except (DeviceError, ValueError) as e:
+            self.why = self.why or str(e)            # the reason, for the log
             return False
 
     def close(self):

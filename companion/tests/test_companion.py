@@ -482,6 +482,14 @@ class TestWifiSync(unittest.TestCase):
                 self.device._ask("POST", "delete", top)
         self.assertTrue(os.path.exists(f"{self.root}/documents/old.epub"))
 
+    def test_says_why_it_could_not_connect(self):
+        wrong = er_mtp.WifiDevice("127.0.0.1", "abcdef", self.PORT)
+        self.assertFalse(wrong.connect())
+        self.assertIn("403", wrong.why)
+        shut = er_mtp.WifiDevice("127.0.0.1", self.code, 1)
+        self.assertFalse(shut.connect())
+        self.assertIn("ConnectionRefusedError", shut.why)
+
     def test_it_closes_after_ten_wrong_codes(self):
         wrong = er_mtp.WifiDevice("127.0.0.1", "abcdef", self.PORT)
         for _ in range(10):

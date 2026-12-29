@@ -23,10 +23,13 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>To sync with your Kindle over Wi-Fi.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
 # The window itself. Needs Apple's compiler: xcode-select --install
 swiftc -O -o "$app/Contents/MacOS/elegant-reader" app.swift
+# signed as one bundle, so that macOS can tell who is asking for the network
+codesign --force --deep -s - "$app"
 touch "$app"
 echo "$app"
