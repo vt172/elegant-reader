@@ -179,7 +179,8 @@ static Touch open_touch(void) {
     }
     return t;
 }
-static long ms_of(const struct input_event *e) { return e->time.tv_sec * 1000L + e->time.tv_usec / 1000; }
+/* When a touch happened. Since 1970, so too large for a long here. */
+static long long ms_of(const struct input_event *e) { return e->input_event_sec * 1000LL + e->input_event_usec / 1000; }
 static long ms_now(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -332,7 +333,8 @@ int main(int argc, char **argv) {
 
     struct pollfd p[3] = {{touch.fd, POLLIN, 0}, {power ? fileno(power) : -1, POLLIN, 0}, {-1, POLLIN, 0}};
     int x = 0, y = 0, x0 = 0, y0 = 0, down = 0, started = 0, moved = 0;
-    long t0 = 0, t_moved = 0, last_drag = 0;
+    long long t0 = 0, t_moved = 0;
+    long last_drag = 0;
     bool asleep = false;
     char pbuf[256];
     while (!stop && !ui_quit(u)) {
