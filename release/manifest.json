@@ -1,9 +1,9 @@
 {
- "version": "0.56.1 Dickinson",
- "notes": "The Device page no longer says its own name",
+ "version": "0.57 Eliot",
+ "notes": "The Device page says how things stand; books added while the app is busy are no longer lost",
  "files": {
-  "documents/elegant-reader.sh": "94874c6232657a30950a298c4a9c520a81d6f9198abf48daa9a28c95975814bc",
-  "extensions/elegant-reader/VERSION": "f5318dcc882ceb60793ae004cfd32b61657e59accd75fbb958e8ccc187c5845f",
+  "documents/elegant-reader.sh": "fe7e3697a688306b96bf0856643cadcdb52d67a6f408302499e7b31596a2cee5",
+  "extensions/elegant-reader/VERSION": "ed779431755dde060d5c51e2fae93a1039dd0e6dc82d55c7ff9d5d8e2fb8bb8f",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "c6a7815076193b1787fcbae9267307fff510200da23a20e71e13ca77b315df64",
+  "extensions/elegant-reader/elegant-reader": "2bffac2a920b301fa7530fbb2f1f38f08e5bdd3092310eeb86cb64f2a9498042",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "a49e2b0bb2499ccbc1ce07abbc885fe2291dab7d17ee7c1d93d5bbc5be2ee63f",
   "extensions/elegant-reader/update.sh": "389ea0167248ac2ef70debc5ca220edf8f76def5dc8bd8879ff7d2e56d36a212",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "f5318dcc882ceb60793ae004cfd32b61657e59accd75fbb958e8ccc187c5845f",
+  "VERSION": "ed779431755dde060d5c51e2fae93a1039dd0e6dc82d55c7ff9d5d8e2fb8bb8f",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "27aaa400df9ef3a8549160f8d0ccdc0a9dde98712d54f0fa71740f81a9fbc4ac",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
   "er_mtp.py": "dab40be76ef4f0fd669692a38716b05cd9b0b83968bca6c1602748f7075b0439",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "17bc6f8a2ffc2267c60da0e9fb48cfcc2a2c6fa022e5e48f79414a8833b7919e"
+  "index.html": "1f8b8572cc83cfd7dd974a7a030cd08a92f421ef3262ea283020a9d3a06f0524"
  }
 }

@@ -81,5 +81,6 @@ The name is part of `VERSION`.
 | 0.55.4 | Calvino | Once paired, the Sync screen no longer shows the code |
 | 0.56 | Dickinson | Tap Wi-Fi or Sync to switch it, hold to open it; Sync can stay on; brightness moves to the foot |
 | 0.56.1 | Dickinson | The Device page no longer says its own name |
+| 0.57 | Eliot | The Device page says how things stand; books added while the app is busy are no longer lost |
 
-Next: E.
+Next: F.

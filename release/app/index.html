@@ -173,7 +173,9 @@ async function working(text, job) {
   try { await job(); } catch (e) { message = e.message; }
   clearInterval(watch);
   busy = false; render();
+  if (later.length) addFiles(later.splice(0));               // books handed over while we were at it
 }
+const later = [];
 
 /* ---- the foot of every page: what is waiting, or what is happening ---- */
 function footer() {
@@ -555,6 +557,7 @@ async function load() {
 /* EPUBs only, whatever else a folder holds; one unreadable book does not stop the rest. */
 async function addFiles(files) {
   if (!kindle) return;
+  if (busy) { later.push(...files); return; }                // never dropped: they follow
   const epubs = files.filter(f => /\.epub$/i.test(f.name) && !f.name.startsWith('.'));
   if (!epubs.length) return say('There are no EPUB books there.');
   const have = new Set(kindle.books.map(b => b.path.split('/').pop() + ':' + b.size));

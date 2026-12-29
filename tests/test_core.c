@@ -354,7 +354,7 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, device: no book is open */
-    hold(u, c, 100, 182);                                      /* Wi-Fi */
+    hold(u, c, 100, 250);                                      /* Wi-Fi */
     ui_work(u); ui_draw(u, c);
     tap(u, c, 450, 122); OK(air == 1);                        /* "off" */
     tap(u, c, 396, 122); OK(air == 0);                        /* "on" */
@@ -379,7 +379,7 @@ static void test_wifi(const Config *cfg, Canvas *c) {
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
-    hold(u, c, 100, 182); OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
+    hold(u, c, 100, 250); OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
     tap(u, c, 100, 226);                                        /* the locked one */
     for (int i = 0; i < 8; i++) tap(u, c, 34, 500);             /* q */
     tap(u, c, 470, 690); OK(ui_busy(u)); ui_work(u);
@@ -400,11 +400,11 @@ static void test_sync(const Config *cfg, Canvas *c) {
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
     OK(!ui_syncing(u));
-    hold(u, c, 100, 246); OK(ui_syncing(u));
+    hold(u, c, 100, 322); OK(ui_syncing(u));
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "connected"); ui_draw(u, c);
     tap(u, c, 90, 640); OK(!ui_syncing(u) && !ui_quit(u));    /* nothing changed: back to Device */
     ui_draw(u, c);
-    hold(u, c, 100, 246);
+    hold(u, c, 100, 322);
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "address 10.0.0.2"); ui_draw(u, c);
     OK(!blank(c, 300, 410));                                  /* the code is there every time */
     ui_sync_line(u, "changed"); ui_draw(u, c);
@@ -418,10 +418,10 @@ static void test_sync(const Config *cfg, Canvas *c) {
     u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
-    tap(u, c, 100, 246);
+    tap(u, c, 100, 322);
     OK(ui_syncing(u) && ui_sync_always(u) && !ui_sync_screen(u));
-    tap(u, c, 100, 182); OK(cfg->dev.airplane() && !ui_syncing(u));
-    tap(u, c, 100, 182); OK(!cfg->dev.airplane() && ui_syncing(u));
+    tap(u, c, 100, 250); OK(cfg->dev.airplane() && !ui_syncing(u));
+    tap(u, c, 100, 250); OK(!cfg->dev.airplane() && ui_syncing(u));
     tap(u, c, 60, 30);                                        /* Back to the library */
     ui_sync_line(u, "changed"); OK(!ui_quit(u));
     ui_sync_line(u, "settled"); OK(ui_quit(u) && ui_restart(u));
@@ -430,7 +430,7 @@ static void test_sync(const Config *cfg, Canvas *c) {
     OK(ui_sync_always(u));
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
-    tap(u, c, 100, 246);
+    tap(u, c, 100, 322);
     OK(!ui_syncing(u));
     ui_free(u);
 }
@@ -492,12 +492,12 @@ static void test_ui(const char *assets) {
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
     tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
-    hold(u, &c, 100, 182); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
+    hold(u, &c, 100, 250); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
     tap(u, &c, 450, 122); OK(air == 1);
     tap(u, &c, 396, 122); OK(air == 0);
     ui_work(u); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back, to Device */
-    ui_event(u, (Event){E_SWIPE, 952, 1232, 536, 1232}); OK(light == 24);
+    ui_event(u, (Event){E_SWIPE, 952, 1280, 536, 1280}); OK(light == 24);
     ui_event(u, (Event){E_SLEEP, 0, 0, 0, 0}); ui_draw(u, &c);
     ui_event(u, (Event){E_WAKE, 0, 0, 0, 0}); ui_draw(u, &c);
     tap(u, &c, 60, 30);                                       /* Back */

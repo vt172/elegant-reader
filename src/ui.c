@@ -494,16 +494,9 @@ static void draw_contents(Ui *u) {
         btn(u, 376, 660, 120, 56, A_MORE, 0);
     }
 }
-static void device_row(Ui *u, float y, const char *name, const char *stands, Action a, int arg) {
-    float left = T(u, 60, y, 300, F_REGULAR, 24, 44, LEFT, 0, name);
-    float right = tw(u, F_ITALIC, 24, stands, 0);
-    dotted(u, 60 + left + 12, 476 - right - 12, y + 29);
-    T(u, 176, y, 300, F_ITALIC, 24, 44, RIGHT, 0, stands);
-    btn(u, 40, y - 10, 456, 64, a, arg);
-}
 #define TRACK_X 70           /* the brightness line */
 #define TRACK_W 396
-#define TRACK_Y 616
+#define TRACK_Y 640
 /* The Kindle answers in blocks headed "Hash Index: n", one "name = value" to a line.
    A name seen twice (two bands) is listed once. */
 static int wifi_add(Network *out, int n, int max, const Network *w) {
@@ -686,35 +679,60 @@ static void draw_update(Ui *u) {
     box(u, 60, 660, w, 2, INK);
     btn(u, 40, 600, 220, 80, new ? A_RESTART : A_DEVICE, 1);
 }
+/* A sentence on the Device page. The underlined word is the switch, and the whole line takes the finger. */
+static void sentence(Ui *u, float y, const char *lead, const char *word, Action a, int arg) {
+    float x = 60 + T(u, 60, y, 416, F_REGULAR, 40, 56, LEFT, 0, lead) + 10;
+    float w = T(u, x, y, 200, F_ITALIC, 40, 56, LEFT, 0, word);
+    box(u, x - 2, y + 52, w + 4, 2, INK);
+    T(u, x + w + 3, y, 20, F_REGULAR, 40, 56, LEFT, 0, ".");
+    btn(u, 40, y - 6, 456, 70, a, arg);
+}
+static void spell(char *out, size_t size, int n) {             /* 0 to 100, as a sentence begins */
+    static const char *ones[] = {"no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
+    static const char *tens[] = {"twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
+    if (n >= 100) snprintf(out, size, "a hundred");
+    else if (n < 20) snprintf(out, size, "%s", ones[n < 0 ? 0 : n]);
+    else snprintf(out, size, n % 10 ? "%s-%s" : "%s", tens[n / 10 - 2], ones[n % 10]);
+    if (*out) *out = (char)toupper((unsigned char)*out);
+}
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
     if (u->under == S_READ) edges(u, fraction(u));
     T(u, 48, 18, 90, F_REGULAR, 24, 44, LEFT, 0, "Back");
     btn(u, 30, 0, 140, 66, A_BACK, 0);
-    /* one left edge, as on the Wi-Fi and Update screens it leads to */
-    /* brightness at the foot, where a thumb already is */
-    T(u, 60, TRACK_Y - 68, 416, F_REGULAR, 24, 44, LEFT, 0, "Brightness");
-    float x = TRACK_X + TRACK_W * d->light() / 24.0f;
-    box(u, TRACK_X, TRACK_Y, TRACK_W, 1, INK);
-    box(u, TRACK_X, TRACK_Y - 1, x - TRACK_X, 3, INK);
-    gfx_circle(u->c, (int)(x * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
-    T(u, 60, TRACK_Y + 20, 80, F_ITALIC, 20, 26, LEFT, 0, "dim");
-    T(u, 396, TRACK_Y + 20, 80, F_ITALIC, 20, 26, RIGHT, 0, "bright");
-    /* rows of one make: the name, then where it stands */
-    char number[80];
+    /* the page says how things stand */
+    sentence(u, 150, "The page is", u->dark ? "black" : "white", A_DARK, !u->dark);
+    sentence(u, 222, "Wi-Fi is", d->airplane() ? "off" : "on", A_WIFI, 0);
+    sentence(u, 294, "Sync is", u->sync_on && !d->airplane() ? "on" : "off", A_SYNC, 0);
+    T(u, 60, 372, 416, F_ITALIC, 21, 30, LEFT, 0, "Hold Wi-Fi or Sync for more.");
+    /* and ends, as a book does, with a colophon */
+    char number[96];
     char *named = strchr(u->version, ' ');
-    if (named) snprintf(number, sizeof number, "%.*s, \xE2\x80\x9C%s\xE2\x80\x9D", (int)(named - u->version), u->version, named + 1);
-    else snprintf(number, sizeof number, "%s", u->version);
-    device_row(u, 96, "Dark mode", u->dark ? "on" : "off", A_DARK, !u->dark);
-    device_row(u, 160, "Wi-Fi", d->airplane() ? "off" : "on", A_WIFI, 0);
-    device_row(u, 224, "Sync", u->sync_on && !d->airplane() ? "on" : "off", A_SYNC, 0);
-    device_row(u, 288, "Update", number, A_UPDATE, 0);
+    if (named) snprintf(number, sizeof number, "Version %.*s, \xE2\x80\x9C%s\xE2\x80\x9D.", (int)(named - u->version), u->version, named + 1);
+    else snprintf(number, sizeof number, "Version %s.", u->version);
+    const char *newer = "Look for a newer one";
+    float y = 508, x = 60 + T(u, 60, y, 416, F_ITALIC, 21, 30, LEFT, 0, number) + 6;
+    if (x + tw(u, F_ITALIC, 21, newer, 0) > 470) { x = 60; y += 30; }
+    float w = T(u, x, y, 300, F_ITALIC, 21, 30, LEFT, 0, newer);
+    box(u, x, y + 27, w, 1, INK);
+    T(u, x + w + 1, y, 12, F_ITALIC, 21, 30, LEFT, 0, ".");
+    btn(u, 40, 500, 456, y + 38 - 500, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
-        char pct[40];
-        snprintf(pct, sizeof pct, d->charging() ? "charging, %d%%" : "battery %d%%", battery > 100 ? 100 : battery);
-        T(u, 60, 364, 416, F_ITALIC, 20, 26, LEFT, 0, pct);
+        char count[40], line[96];
+        spell(count, sizeof count, battery > 100 ? 100 : battery);
+        if (d->charging()) { *count = (char)tolower((unsigned char)*count); snprintf(line, sizeof line, "Charging, at %s per cent.", count); }
+        else snprintf(line, sizeof line, "%s per cent of the battery remains.", count);
+        T(u, 60, y + 30, 416, F_ITALIC, 21, 30, LEFT, 0, line);
     }
+    /* brightness at the foot, where a thumb already is; its two ends name it */
+    float at = TRACK_X + TRACK_W * d->light() / 24.0f;
+    box(u, TRACK_X, TRACK_Y, TRACK_W, 1, INK);
+    box(u, TRACK_X, TRACK_Y - 1, at - TRACK_X, 3, INK);
+    gfx_circle(u->c, (int)(at * u->s), (int)((TRACK_Y + .5f) * u->s), (int)(10 * u->s), INK);
+    T(u, 60, TRACK_Y + 20, 80, F_ITALIC, 21, 30, LEFT, 0, "dim");
+    T(u, 396, TRACK_Y + 20, 80, F_ITALIC, 21, 30, RIGHT, 0, "bright");
 }
 
 /* ---------------- dictionary ---------------- */
