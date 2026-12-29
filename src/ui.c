@@ -815,10 +815,6 @@ static int clamp_page(int *page, int pages) {
     if (*page < 0) *page = pages - 1;
     return pages;
 }
-static void foot(Ui *u, int page, int pages) {
-    of_pages(u, page, pages, 678);
-    if (pages > 1) btn(u, 150, 664, 236, 60, A_MORE, 0);
-}
 /* Every list of books: the title, wrapped and never cut, and its author under it. A page holds
    as many as fit. `show` turns to the page with that book. Returns the number of pages. */
 static int rows(Ui *u, LBook **v, int n, float top, float bottom, int *page, bool author,
@@ -905,6 +901,16 @@ static void one_book(Ui *u, float y, LBook *b) {
     T(u, 48, top + k * lh + 2, 440, F_ITALIC, ABOUT, 28, CENTER, 0, fit(u, F_ITALIC, ABOUT, 0, b->by, 430));
     btn(u, 48, y + 4, 440, PLACE_H - 8, A_OPEN, book_index(u, b));
 }
+/* By title the list is a catalogue: nine to the page, close set. */
+static void title_row(Ui *u, float y, LBook *b, bool author) {
+    char caps[256];
+    upper(caps, sizeof caps, lib_shown(b->title));
+    box(u, 48, y, 440, 1, INK);
+    float size = shrink(u, F_MEDIUM, 21, 16, .12f, caps, 440);
+    T(u, 30, y + (author ? 5 : 14), 476, F_MEDIUM, size, 26, CENTER, .12f, fit(u, F_MEDIUM, size, .12f, caps, 440));
+    if (author) T(u, 30, y + 29, 476, F_REGULAR, 19, 22, CENTER, 0, fit(u, F_REGULAR, 19, 0, b->by, 440));
+    btn(u, 48, y + 2, 440, 50, A_OPEN, book_index(u, b));
+}
 /* A writer or a section: the name, your line about it, then as many titles as one line holds. */
 static void one_group(Ui *u, float y, const char *name, const char *line, LBook **books, int n, Action does, int arg) {
     char caps[256], lines[3][200], more[40] = "";
@@ -943,16 +949,6 @@ static void one_group(Ui *u, float y, const char *name, const char *line, LBook 
         btn(u, 48, at, 440, rows * lh, A_OPEN, book_index(u, books[0]));
     }
 }
-/* By title the list is a catalogue: nine to the page, close set. */
-static void title_row(Ui *u, float y, LBook *b) {
-    char caps[256];
-    upper(caps, sizeof caps, lib_shown(b->title));
-    box(u, 48, y, 440, 1, INK);
-    float size = shrink(u, F_MEDIUM, 21, 16, .12f, caps, 440);
-    T(u, 30, y + 5, 476, F_MEDIUM, size, 26, CENTER, .12f, fit(u, F_MEDIUM, size, .12f, caps, 440));
-    T(u, 30, y + 29, 476, F_REGULAR, 19, 22, CENTER, 0, fit(u, F_REGULAR, 19, 0, b->by, 440));
-    btn(u, 48, y + 2, 440, 50, A_OPEN, book_index(u, b));
-}
 static void draw_all(Ui *u) {
     int n, m = 0;
     LBook **v = sorted(u, u->view == V_AUTHOR ? cmp_author : u->view == V_TITLE ? cmp_title : cmp_recent, &n);
@@ -973,7 +969,7 @@ static void draw_all(Ui *u) {
     int per = u->view == V_TITLE ? 9 : 4, pages = clamp_page(&u->view_page, (m + per - 1) / per);
     for (int i = u->view_page * per, r = 0; i < m && r < per; i++, r++) {
         float y = PLACE_Y + r * (u->view == V_TITLE ? 54 : PLACE_H);
-        if (u->view == V_TITLE) { title_row(u, y, v[i]); continue; }
+        if (u->view == V_TITLE) { title_row(u, y, v[i], true); continue; }
         box(u, 48, y, 440, 1, INK);
         if (books) one_book(u, y, v[i]);
         else if (authors) one_group(u, y, v[first[i]]->by, group_line(u, v[first[i]]), &v[first[i]], count[i],
@@ -1012,13 +1008,17 @@ static void draw_section(Ui *u) {                     /* or an author's books, o
         k = section_books(sec, v, n, held);
         name = sec->name; line = sec->line;
     }
+    /* close set, as the list by title is; a writer's own books need no name under them */
     upper(caps, sizeof caps, name);
-    float big = shrink(u, F_MEDIUM, 30, 20, .12f, caps, 416);
-    T(u, 60, 76, 416, F_MEDIUM, big, 40, LEFT, .12f, fit(u, F_MEDIUM, big, .12f, caps, 416));
-    T(u, 60, 120, 416, F_ITALIC, 22, 30, LEFT, 0, fit(u, F_ITALIC, 22, 0, line, 416));
-    int pages = rows(u, held, k, *line ? 184 : 150, 656, &u->section_page, !by, A_OPEN, NULL, 0, -1);
-    if (!k) T(u, 60, 200, 416, F_ITALIC, 24, 0, LEFT, 0, "Nothing here yet.");
-    foot(u, u->section_page, pages);
+    float big = shrink(u, F_MEDIUM, 30, 20, .1f, caps, 430);
+    T(u, 48, *line ? 74 : 92, 440, F_MEDIUM, big, 42, CENTER, .1f, fit(u, F_MEDIUM, big, .1f, caps, 430));
+    if (*line) T(u, 48, 120, 440, F_ITALIC, ABOUT, 30, CENTER, 0, fit(u, F_ITALIC, ABOUT, 0, line, 430));
+    int pages = clamp_page(&u->section_page, (k + 8) / 9);
+    for (int i = u->section_page * 9, r = 0; i < k && r < 9; i++, r++) title_row(u, PLACE_Y + r * 54, held[i], !by);
+    int left = k - u->section_page * 9;                  /* the list is closed where it ends */
+    box(u, 48, PLACE_Y + (left > 9 ? 9 : left) * 54, 440, 1, INK);
+    if (!k) T(u, 48, 200, 440, F_ITALIC, 24, 34, CENTER, 0, "Nothing here yet.");
+    if (pages > 1) { of_pages(u, u->section_page, pages, 678); btn(u, 150, 666, 236, 58, A_MORE, 0); }
     free(held);
     free(v);
 }
