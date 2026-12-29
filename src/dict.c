@@ -1,5 +1,9 @@
 #include "dict.h"
 #include <strings.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static long b64(const char *s, const char *end) {
     static const char *a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -126,6 +130,18 @@ Entry dict_lookup(const char *dir, const char *word) {
 }
 
 /* ---- French: the Littré ---- */
+/* A file as memory, so that a search reads only the few pages it lands on; NULL if absent or empty. */
+static const char *map_file(const char *path, size_t *len) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return NULL;
+    struct stat st;
+    void *m = !fstat(fd, &st) && st.st_size > 0 ? mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+    close(fd);
+    if (m == MAP_FAILED) return NULL;
+    *len = (size_t)st.st_size;
+    return m;
+}
+static void unmap(const char *m, size_t len) { if (m) munmap((void *)m, len); }
 /* The line "key TAB rest" in a file sorted by key; returns a copy of rest. */
 static char *line_of(const char *d, size_t len, const char *key) {
     size_t kl = strlen(key), lo = 0, hi = len;
@@ -207,12 +223,12 @@ Entry dict_lookup_fr(const char *dir, const char *word) {
     Littre l = {0};
     char path[1100];
     snprintf(path, sizeof path, "%s/littre.index", dir);
-    char *index = read_file(path, &l.ilen);
+    const char *index = map_file(path, &l.ilen);
     snprintf(path, sizeof path, "%s/littre.dict", dir);
     l.dict = index ? fopen(path, "rb") : NULL;
     if (l.dict) {
         snprintf(path, sizeof path, "%s/littre.forms", dir);
-        char *forms = read_file(path, &l.flen);
+        const char *forms = map_file(path, &l.flen);
         l.index = index; l.forms = forms;
         char w[96];
         fold(word, w, sizeof w);
@@ -228,9 +244,9 @@ Entry dict_lookup_fr(const char *dir, const char *word) {
         if (e.word) e.text = out.d;
         else { e.word = xstrdup(w); free(out.d); }
         fclose(l.dict);
-        free(forms);
+        unmap(forms, l.flen);
     }
-    free(index);
+    unmap(index, l.ilen);
     return e;
 }
 

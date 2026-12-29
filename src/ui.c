@@ -30,6 +30,7 @@ typedef enum {
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
 
+typedef struct { int at, len; Face face; } DictLine;   /* a line of the entry on show */
 struct Ui {
     Config cfg;
     Library lib;
@@ -84,6 +85,7 @@ struct Ui {
     /* dictionary */
     Entry entry;
     int dict_pages;
+    VEC(DictLine) dict_lines;
 };
 static bool d_air(const Ui *u) { return u->cfg.dev.airplane() != 0; }
 static void save(Ui *u) { u->lib.keep_retitled = u->stale; lib_save(&u->lib); }
@@ -1050,44 +1052,55 @@ static void draw_device(Ui *u) {
 }
 
 /* ---------------- dictionary ---------------- */
-/* Lays the entry out line by line; draws the lines of page `page`, returns the page count. */
-static int dict_text(Ui *u, int page, bool draw) {
-    const float lh = 32, top = 192;
-    const int per = 14;
-    int line = 0;
-    const char *p = u->entry.text ? u->entry.text : "No definition was found.";
+#define DICT_LINES 14                  /* to a page */
+static const char *dict_body(const Ui *u) { return u->entry.text ? u->entry.text : "No definition was found."; }
+/* Breaks the entry into lines, once, when it is opened: the longest run to thousands. Each word is
+   measured by itself and the widths added up. Returns the page count. */
+static int dict_break(Ui *u) {
+    const char *text = dict_body(u), *p = text;
+    float space[F_COUNT];
+    for (int f = 0; f < F_COUNT; f++) space[f] = tw(u, (Face)f, 23, " ", 0);
+    u->dict_lines.n = 0;
     while (*p) {
         Face f = F_REGULAR;
-        if (*p == 1) { f = F_ITALIC; p++; if (line % per) line++; }   /* room before a part of speech */
+        bool apart = false;                                           /* room before it */
+        if (*p == 1) { f = F_ITALIC; apart = true; p++; }             /* a part of speech */
         else if (*p == 2) { f = F_ITALIC; p++; }                      /* a quotation */
-        else if (*p == 3) { f = F_MEDIUM; p++; if (line % per) line++; }   /* a further headword */
+        else if (*p == 3) { f = F_MEDIUM; apart = true; p++; }        /* a further headword */
+        if (apart && u->dict_lines.n % DICT_LINES) PUSH(u->dict_lines, ((DictLine){0, 0, F_REGULAR}));
         const char *end = strchr(p, '\n');
         if (!end) end = p + strlen(p);
         while (p < end) {
-            char cur[400];
-            int fit_to = 0, i = 0, max = end - p > 390 ? 390 : (int)(end - p);
+            char word[400];
+            int fit = 0, i = 0, max = end - p > 390 ? 390 : (int)(end - p);
+            float wide = 0;
             while (i < max) {
-                int j = i + 1;
+                int from = i ? i + 1 : 0, j = i + 1;                  /* past the space */
                 while (j < max && p[j] != ' ') j++;
-                memcpy(cur, p, j); cur[j] = 0;
-                if (fit_to && tw(u, f, 23, cur, 0) > 424) break;
-                fit_to = i = j;
+                memcpy(word, p + from, j - from); word[j - from] = 0;
+                wide += (i ? space[f] : 0) + tw(u, f, 23, word, 0);
+                if (fit && wide > 424) break;
+                fit = i = j;
             }
-            memcpy(cur, p, fit_to); cur[fit_to] = 0;
-            if (draw && line / per == page) T(u, 56, top + (line % per) * lh, 424, f, 23, lh, LEFT, 0, cur);
-            line++;
-            p += fit_to;
+            PUSH(u->dict_lines, ((DictLine){(int)(p - text), fit, f}));
+            p += fit;
             while (p < end && *p == ' ') p++;
         }
         p = *end ? end + 1 : end;
     }
-    return line ? (line + per - 1) / per : 1;
+    return u->dict_lines.n ? (u->dict_lines.n + DICT_LINES - 1) / DICT_LINES : 1;
 }
 static void draw_dict(Ui *u) {
     way(u, LEFT, "BACK", A_BACK, 0);
     T(u, 56, 84, 424, F_ITALIC, 64, 80, LEFT, 0, fit(u, F_ITALIC, 64, 0, u->entry.word, 424));
     box(u, 56, 174, 424, 1, INK);
-    dict_text(u, u->dict_page, true);
+    const float lh = 32, top = 192;
+    for (int i = 0, at = u->dict_page * DICT_LINES; i < DICT_LINES && at < u->dict_lines.n; i++, at++) {
+        DictLine l = u->dict_lines.d[at];
+        char s[400];
+        memcpy(s, dict_body(u) + l.at, l.len); s[l.len] = 0;
+        if (l.len) T(u, 56, top + i * lh, 424, l.face, 23, lh, LEFT, 0, s);
+    }
     turning(u, u->dict_page, u->dict_pages);
 }
 /* Judged by the chapter in hand; the book's own mark decides only when that is too short. */
@@ -1119,7 +1132,7 @@ static int word_at(Ui *u, int x, int y, char *out, int max) {
         int n = 0;
         while (a < b && n < max - 1) {
             uint32_t cp; int len = utf8_next(p + a, &cp);
-            if (french(u) && cp == 0x2019) ;                    /* l\u2019homme is one word to the Littr\u00e9 */
+            if (cp == 0x2019 && french(u)) ;                    /* l\u2019homme is one word to the Littr\u00e9 */
             else if (cp >= 0x2000 || !(isalpha(cp < 128 ? (int)cp : 'a') || cp == '-' || cp == '\'')) break;
             if (n + len >= max) break;
             memcpy(out + n, p + a, len); n += len; a += len;
@@ -2086,7 +2099,7 @@ Refresh ui_event(Ui *u, Event e) {
             }
         }
         u->dict_page = 0;
-        u->dict_pages = dict_text(u, 0, false);
+        u->dict_pages = dict_break(u);
         return go(u, S_DICT);
     }
     }
@@ -2138,7 +2151,7 @@ bool ui_dark(const Ui *u) { return u->dark; }
 void ui_free(Ui *u) {
     if (!u) return;
     save(u);
-    free(u->hits.d); free(u->hit_pages.d);
+    free(u->hits.d); free(u->hit_pages.d); free(u->dict_lines.d);
     epub_free(u->book);
     layout_free(&u->lay);
     free(u);
