@@ -86,5 +86,6 @@ The name is part of `VERSION`.
 | 0.58 | Faulkner | One header and footer on every page; Contents shows parts and chapters, without side lines |
 | 0.58.1 | Faulkner | Contents lays every part open |
 | 0.58.2 | Faulkner | Contents marks your place in the right margin |
+| 0.58.3 | Faulkner | Authors are listed with their number of books |
 
 Next: G.

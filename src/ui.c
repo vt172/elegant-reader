@@ -1151,11 +1151,6 @@ static const char *author_line(Ui *u, const LBook *b) {
     return own ? own : "";
 }
 
-/* Your own line about an author, if you wrote one. */
-static const char *group_line(Ui *u, const LBook *b) {
-    const char *own = lib_author_line(&u->lib, b->by);
-    return own ? own : "";
-}
 /* A centred title that wraps is set in lines of like length, leaving no word on its own. */
 static int balanced(Ui *u, const char *title, float size, float max, char out[][200], int most) {
     int k = title_lines(u, title, F_REGULAR, size, max, out, most);
@@ -1214,6 +1209,26 @@ static int title_list(Ui *u, LBook **books, int n, int *page, bool author) {
     free(on);
     return pages;
 }
+/* The writers, set like the titles: each name over the number of books. */
+static int author_row(Ui *u, float y, LBook *b, int books, bool draw) {
+    const int tall = 54;
+    if (!draw) return tall;
+    char caps[256], count[32];
+    upper(caps, sizeof caps, b->by);
+    snprintf(count, sizeof count, books == 1 ? "1 book" : "%d books", books);
+    box(u, 48, y, 440, 1, INK);
+    T(u, 30, y + 5, 476, F_MEDIUM, LIST_SIZE, 26, CENTER, .12f, fit(u, F_MEDIUM, LIST_SIZE, .12f, caps, 430));
+    T(u, 30, y + 29, 476, F_REGULAR, 19, 22, CENTER, 0, count);
+    btn(u, 48, y + 2, 440, tall - 4, A_AUTHOR, book_index(u, b));
+    return tall;
+}
+static int author_list(Ui *u, LBook **v, const int *first, const int *count, int m, int *page) {
+    int per = (664 - PLACE_Y) / author_row(u, 0, NULL, 0, false), pages = clamp_page(page, (m + per - 1) / per);
+    float y = PLACE_Y;
+    for (int i = *page * per; i < m && i < (*page + 1) * per; i++) y += author_row(u, y, v[first[i]], count[i], true);
+    if (m) box(u, 48, y, 440, 1, INK);
+    return pages;
+}
 /* A writer or a section: the name, your line about it, then as many titles as one line holds. */
 static void one_group(Ui *u, float y, const char *name, const char *line, LBook **books, int n, Action does, int arg) {
     char caps[256], lines[3][200], more[40] = "";
@@ -1269,22 +1284,20 @@ static void draw_all(Ui *u) {
         T(u, 0, 330, 536, F_ITALIC, 24, 0, CENTER, 0, "No sections yet.");
         T(u, 0, 370, 536, F_REGULAR, 20, 0, CENTER, 0, "Write them on your computer, in sections.txt.");
     }
-    int pages = books ? title_list(u, v, n, &u->view_page, true) : clamp_page(&u->view_page, (m + 3) / 4);
-    for (int i = u->view_page * 4, r = 0; !books && i < m && r < 4; i++, r++) {
+    bool grouped = !books && !authors;                        /* sections keep their four to a page */
+    int pages = books ? title_list(u, v, n, &u->view_page, true)
+              : authors ? author_list(u, v, first, count, m, &u->view_page) : clamp_page(&u->view_page, (m + 3) / 4);
+    for (int i = u->view_page * 4, r = 0; grouped && i < m && r < 4; i++, r++) {
         float y = PLACE_Y + r * PLACE_H;
         box(u, 48, y, 440, 1, INK);
-        if (authors) one_group(u, y, v[first[i]]->by, group_line(u, v[first[i]]), &v[first[i]], count[i],
-                                    A_AUTHOR, book_index(u, v[first[i]]));
-        else {
-            Section *sec = &u->lib.sections.d[i];
-            int k = 0;                                        /* in the order the file gives them */
-            for (int t = 0; t < sec->titles.n; t++)
-                for (int b = 0; b < n && k < n; b++)
-                    if (!strcasecmp(v[b]->title, sec->titles.d[t])) { held[k++] = v[b]; break; }
-            one_group(u, y, sec->name, sec->line, held, k, A_SECTION, i);
-        }
+        Section *sec = &u->lib.sections.d[i];
+        int k = 0;                                        /* in the order the file gives them */
+        for (int t = 0; t < sec->titles.n; t++)
+            for (int b = 0; b < n && k < n; b++)
+                if (!strcasecmp(v[b]->title, sec->titles.d[t])) { held[k++] = v[b]; break; }
+        one_group(u, y, sec->name, sec->line, held, k, A_SECTION, i);
     }
-    if (m && !books) box(u, 48, PLACE_Y + 4 * PLACE_H, 440, 1, INK);
+    if (m && grouped) box(u, 48, PLACE_Y + 4 * PLACE_H, 440, 1, INK);
     turning(u, u->view_page, pages);
     free(first); free(count); free(held); free(v);
 }

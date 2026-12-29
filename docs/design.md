@@ -32,9 +32,7 @@ Kindle 11th generation, 2024 (basic, 6 in, 1072 x 1448, 300 ppi). Firmware
   each with its stock line.
 - **All books:** four views, recent first:
   - *recent:* each book with how far you are, in plain words, pages of four.
-  - *author:* authors in capitals, a plain line, then one line of their titles and how many more;
-    tap the name for a page of all their books.
-  - *section:* your own sections, each with a witty line.
+  - *author:* each name in capitals over its number of books, set like the titles;
   - *title:* compact list of nine, each with author and status.
 - **Search:** titles and authors only. Type the whole word, press "search".
   Results are listed as title and author.
