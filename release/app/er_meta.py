@@ -278,3 +278,103 @@ def duplicates(books):
         else:
             groups.append([book])
     return [sorted(g, key=lambda b: -b.get("size", 0)) for g in groups if len(g) > 1]
+
+
+# ---- the Littré add-on: XMLittré and the word forms of Lexique383, made into what the reader looks up ----
+def _flat(text):
+    """One line, with the hard spaces French puts inside its punctuation."""
+    text = " ".join(text.split())
+    return re.sub(r" ([;:!?»])", "\u00a0\\1", text).replace("« ", "«\u00a0")
+
+
+def _own_text(e):
+    out = [e.text or ""]
+    for c in e:
+        if c.tag not in ("cit", "indent", "variante", "rubrique"):
+            out.append("".join(c.itertext()))
+        out.append(c.tail or "")
+    return _flat("".join(out))
+
+
+def _senses(e, number, author, out):
+    """This sense and those under it, each a paragraph; one quotation for each numbered sense."""
+    own = _own_text(e)
+    if own:
+        out.append(number + own)
+    quote = e.find("cit") if e.find("cit") is not None else e.find(".//cit")
+    if e.tag == "variante" and quote is not None:
+        out.append("\x02« " + _flat("".join(quote.itertext())) + " » " + author[quote])
+    for child in e:
+        if child.tag in ("indent", "variante"):
+            _senses(child, "", author, out)
+
+
+def _entry(e):
+    author, last = {}, ""
+    for c in e.iter("cit"):                       # "ID." means whoever was quoted just before
+        name = c.get("aut", "")
+        last = last if name in ("ID.", "") else name
+        author[c] = last if name == "ID." else name
+    head = [_flat("".join(x.itertext())) for tag in ("nature", "prononciation") for x in e.findall("entete/" + tag)]
+    out = ["\x01" + " · ".join(head)] if head else []
+    senses = e.findall("corps/variante")
+    for i, v in enumerate(senses):
+        _senses(v, f"{v.get('num') or i + 1}. " if len(senses) > 1 else "", author, out)
+    if not senses:
+        for x in e.findall("entete/indent"):
+            _senses(x, "", author, out)
+    return "".join(line.rstrip() + "\n" for line in out)
+
+
+def _headwords(term):
+    """"ABSENT, ENTE" is absent; "ABSENTER (S')" absenter; "ABLE ou ABLETTE" both."""
+    term = re.sub(r"\(.*?\)", "", term).split(",")[0]
+    return [w.strip().lower().replace("’", "'") for w in re.split(r"\bOU\b", term) if w.strip()]
+
+
+def _plain(word):
+    word = word.replace("œ", "oe").replace("æ", "ae")
+    return "".join(c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c))
+
+
+def build_littre(xml_files, lexique):
+    """The files the reader wants, from the XML of each letter and Lexique383.txt."""
+    entries = {}
+    for data in xml_files:
+        for e in ET.fromstring(data).iter("entree"):
+            text = _entry(e)
+            for head in _headwords(e.get("terme", "")):
+                entries[head] = entries.get(head, "") + text
+    body, index, at = [], [], 0
+    for head in sorted(entries, key=str.encode):
+        data = entries[head].encode()
+        body.append(data)
+        index.append(f"{head}\t{at}\t{len(data)}\n")
+        at += len(data)
+    # Littré spells some words the old way (collége, poëme): a modern one finds its only namesake
+    by_plain = {}
+    for head in entries:
+        by_plain.setdefault(_plain(head), []).append(head)
+    rows = lexique.decode("latin-1").split("\n")
+    columns = rows[0].split("\t")
+    ortho, lemma = columns.index("1_ortho"), columns.index("3_lemme")
+    counts = [i for i, c in enumerate(columns) if c.endswith(("_freqfilms2", "_freqlivres"))]
+    forms = {}
+    for row in rows[1:]:
+        cells = row.rstrip("\r").split("\t")
+        if len(cells) < len(columns):
+            continue
+        word, head = cells[ortho].lower().replace("’", "'"), cells[lemma].lower().replace("’", "'")
+        if head not in entries:
+            near = by_plain.get(_plain(head), [])
+            if len(near) != 1:
+                continue
+            head = near[0]
+        often = sum(float(cells[i].replace(",", ".") or 0) for i in counts)
+        spellings = {word, word.replace("oe", "œ")} if "œ" in head else {word}
+        for spelt in spellings:
+            heads = forms.setdefault(spelt, {})
+            heads[head] = heads.get(head, 0) + often
+    lines = [word + "\t" + "\t".join(sorted(heads, key=lambda h: (-heads[h], h))) + "\n"
+             for word, heads in sorted(forms.items(), key=lambda f: f[0].encode()) if list(heads) != [word]]
+    return {"littre.dict": b"".join(body), "littre.index": "".join(index).encode(), "littre.forms": "".join(lines).encode()}

@@ -513,6 +513,13 @@ function kindlePage() {
     : checking && checking.failed ? sentence('Their titles ', link('could not all be checked', check), '.')
     : checking ? sentence('Their titles are being checked, ' + checking.done + ' of ' + checking.of + '.')
     : sentence('Their titles are as they should be.'));
+  if (kindle.reader && !away) {
+    const older = !(+(kindle.installed || '').split(/[. ]/)[1] >= 60);      // the reader knows the Littré from 0.60
+    const set = add => install(() => api('/api/littre', {add}));
+    lines.push(kindle.littre ? sentence('French words are looked up in the Littré. ', link('take it off', () => set(false)), '.')
+      : older ? sentence('The Littré, for French books, needs the newer reader: press update.')
+      : sentence('For French books there is the Littré: ', link('add it', () => set(true)), '.'));
+  }
   const extra = el('div', {className: 'more'}, button(more ? 'less' : 'more', () => { more = !more; render(); }, 'text'));
   if (more) {
     extra.append(el('p', {}, button('install from a zip', () => $('zip').click())),

@@ -277,6 +277,10 @@ const char *lib_line(const Library *l, const LBook *b, long now) {
     const char *t = l->stock[s][(b->deal * 7 + (int)s * 3) % LINES_PER_STAGE];
     return t ? t : "";
 }
+void lib_place(const LBook *b, const char *before, char *out, size_t max) {
+    if (b->page > 0) snprintf(out, max, "%spage %d", before, b->page);
+    else if (max) out[0] = 0;
+}
 int lib_wpm(const Library *l) {
     if (l->seconds_read < 300) return 230;
     int w = (int)(l->words_read * 60 / l->seconds_read);

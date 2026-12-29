@@ -34,6 +34,14 @@ or tap it to leave it on while you read (new books appear once you are back in t
 Kindle sleeps. With the Sync screen open they appear by themselves, a few seconds after the Mac has finished). The app finds the Kindle and works as it does over the cable. The connection is not encrypted,
 so use it on a network you trust.
 
+## The Littré (French books)
+An add-on, not part of the package. In the app, under **kindle**, press *add it*: the Mac downloads
+[XMLittré](https://github.com/funkypitt/xmlittre-data) and the word forms of
+[Lexique383](http://www.lexique.org), makes the dictionary and puts it on the Kindle (about 32 MB).
+In a French book (judged from the chapter you are reading, whatever the file says it is), holding a word then looks it up in the Littré: the senses, with one
+quotation for each. *aimaient*, *yeux* and *l’homme* find their headwords. The longest entries run to
+many pages. *take it off* removes it.
+
 ## Customising by hand
 In the Kindle's `elegant-reader` folder:
 
@@ -62,4 +70,6 @@ a distributed build falls under the GPL. EB Garamond is under the OFL
 (`assets/fonts/OFL.txt`). FreeType (FTL) and HarfBuzz (MIT) are linked in. The
 dictionary is GCIDE (GPL), and hyphenation patterns come from `hyphen-en-us`.
 `stb_image` (public domain) and zlib are used too.
+The Littré add-on is XMLittré by François Gannaz, littre.org (CC BY-SA 3.0), with forms from
+Lexique383 (CC BY-SA 4.0).
 Packages include the dictionary; the repository does not.

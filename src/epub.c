@@ -663,6 +663,7 @@ Book *epub_open(const char *path, bool metadata_only) {
         if (x.close) continue;
         if (!strcmp(x.name, "title") && !b->title) want = &b->title;
         else if (!strcmp(x.name, "creator") && !b->author) want = &b->author;
+        else if (!strcmp(x.name, "language") && !b->lang) want = &b->lang;
         else if (!strcmp(x.name, "reference")) {          /* the guide says where the text starts */
             char *type = attr(&x, "type"), *href = attr(&x, "href");
             if (type && href && !strcmp(type, "text") && !start) start = resolve(opfname, href);
@@ -769,5 +770,5 @@ void epub_free(Book *b) {
     }
     free(b->chapters.d); for (int i = 0; i < b->parts.n; i++) free(b->parts.d[i]);
     free(b->parts.d);
-    free(b->title); free(b->author); free(b);
+    free(b->title); free(b->author); free(b->lang); free(b);
 }

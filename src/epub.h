@@ -23,6 +23,7 @@ typedef struct {
 } Chapter;
 typedef struct {
     char *title, *author;
+    char *lang;                  /* as the book declares it, or NULL */
     VEC(Chapter) chapters;
     VEC(char *) parts;           /* headings the table of contents nests chapters under */
     int start;                   /* where a new reader begins: past the front matter */

@@ -1,9 +1,9 @@
 {
- "version": "0.59.4 Gogol",
+ "version": "0.60.4 Hugo",
  "notes": "Opens at a book's first beginning; a GPL licence",
  "files": {
-  "documents/elegant-reader.sh": "15b455b08e37c416f494cf2210533f5a46f5d272c019bea7524c649446ca413d",
-  "extensions/elegant-reader/VERSION": "ba47660523851f53f48a0468e770bc51d7280a86999227089157700cb36ab892",
+  "documents/elegant-reader.sh": "a20c9d6c9d318895a8499c2a4e19e14562381659136ff9f77126cd0a9feb2f8e",
+  "extensions/elegant-reader/VERSION": "d35bcb7598f6fc4e131c6f51db7aaf08f4e44330df2b49d3f4dffcce10d9013a",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "75a2b3d05c624d4f3c6d9d7f89730378f58d053126a5bdf2ddaf80a0340feec0",
+  "extensions/elegant-reader/elegant-reader": "501e2001a65bcf93531ca761dff6714518d43a7b197c3578226b3cadb26dbe73",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "a49e2b0bb2499ccbc1ce07abbc885fe2291dab7d17ee7c1d93d5bbc5be2ee63f",
   "extensions/elegant-reader/update.sh": "a3bc23ff531012dd0a88e8902cc36fc23bbed5086d457c16a4b1b9b7507a5a1b",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "ba47660523851f53f48a0468e770bc51d7280a86999227089157700cb36ab892",
+  "VERSION": "d35bcb7598f6fc4e131c6f51db7aaf08f4e44330df2b49d3f4dffcce10d9013a",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
-  "er_app.py": "bf0223717c43f5a59dc9afb86b9787a26d93fcbeb33f0b4529d04defc519426e",
-  "er_meta.py": "e85781ab0670563576af8b5c8c5d1a4555f7bb8a62e0dceec0ce2340b64f9bdc",
+  "er_app.py": "55f0eab4d39ae365401e2d87a87bfc631cffb6b7aef84740b3cdeecb0c6e321e",
+  "er_meta.py": "4275d6d97b6d4315a50e2dc376776af0415aec62271bfa6b3638bb419e8688ab",
   "er_mtp.py": "dab40be76ef4f0fd669692a38716b05cd9b0b83968bca6c1602748f7075b0439",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "5491ec9dc65c3b7dd3097d37bae8edcb716c0782a311a922aa28d9e81e9e04b8"
+  "index.html": "afb2ebee74f25a5657a32aea7ad6794bdb03a97f8401b53706abc27880178590"
  }
 }

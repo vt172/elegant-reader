@@ -7,7 +7,7 @@ T2 = ("It was the whiteness of the whale that above all things appalled me. But 
 T3 = ("Though in many natural objects, whiteness refiningly enhances beauty, as if imparting some special virtue of its own, as in marbles, japonicas, and pearls; and though various nations have in some way recognised a certain royal preeminence in this hue; even the barbaric, grand old kings of Pegu placing the title \u201cLord of the White Elephants\u201d above all their other magniloquent ascriptions of dominion.")
 T4 = ("And of all these things the Albino whale was the symbol. Wonder ye then at the <i>fiery hunt</i>?")
 
-def book(path, title, author, chapters, nav=True, one_file=False):
+def book(path, title, author, chapters, nav=True, one_file=False, lang=""):
     z = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED)
     z.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
     z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
@@ -25,7 +25,7 @@ def book(path, title, author, chapters, nav=True, one_file=False):
     if nav:
         items += '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
         z.writestr("OEBPS/toc.ncx", '<?xml version="1.0"?><ncx><navMap>' + "".join(f'<navPoint><navLabel><text>{t}</text></navLabel><content src="{h}"/></navPoint>' for t, h in points) + "</navMap></ncx>")
-    z.writestr("OEBPS/content.opf", f'<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator></metadata><manifest>{items}</manifest><spine toc="ncx">{refs}</spine></package>')
+    z.writestr("OEBPS/content.opf", f'<?xml version="1.0"?><package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>{title}</dc:title><dc:creator>{author}</dc:creator>{"<dc:language>" + lang + "</dc:language>" if lang else ""}</metadata><manifest>{items}</manifest><spine toc="ncx">{refs}</spine></package>')
     for n, body in files:
         z.writestr("OEBPS/" + n, f'<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>{body}</body></html>')
     z.close()
@@ -98,6 +98,7 @@ def main(out):
     book(f"{out}/../giant.epub", "Giant", "A", [("1. All of it", [T1] * 2000)])
     parts(f"{out}/../parts-ncx.epub", nav=False)
     parts(f"{out}/../parts-nav.epub", nav=True)
+    book(f"{out}/../candide.epub", "Candide", "Voltaire", [("Un", ["Il y avait en Westphalie."])], lang="fr-FR")
     body = [T1, T2, T3] * 4 + [T4]
     chapters = [(f"CHAPTER {n}. {name}", body) for n, name in
                 [(41, "Moby Dick"), (42, "The Whiteness of the Whale"), (43, "Hark!"), (44, "The Chart")]]

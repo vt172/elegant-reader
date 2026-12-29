@@ -95,6 +95,10 @@ The name is part of `VERSION`.
 | 0.59.1 | Gogol | Cancel while a long book opens |
 | 0.59.2 | Gogol | Very large books: huge chapters in pieces, memory checked before opening |
 | 0.59.3 | Gogol | Pictures fitted to the screen on sending; a tap on top leaves the Device page |
-| 0.59.4 | Gogol | Opens at a book's first beginning; a GPL licence |
+| 0.60 | Hugo | The Littré for French books, added from the companion app |
+| 0.60.1 | Hugo | French is recognised from the text, not only the book's mark |
+| 0.60.2 | Hugo | Holding a word opens its entry faster |
+| 0.60.3 | Hugo | Books you have started open without waiting for every page to be counted |
+| 0.60.4 | Hugo | Opens at a book's first beginning; a GPL licence |
 
-Next: H.
+Next: I.
