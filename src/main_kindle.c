@@ -179,6 +179,8 @@ static Touch open_touch(void) {
     }
     return t;
 }
+/* When a touch happened. Since 1970, so too large for a long here. */
+static long long ms_of(const struct input_event *e) { return e->input_event_sec * 1000LL + e->input_event_usec / 1000; }
 static long ms_now(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -400,7 +402,8 @@ int main(int argc, char **argv) {
 
     struct pollfd p[3] = {{touch.fd, POLLIN, 0}, {power ? fileno(power) : -1, POLLIN, 0}, {-1, POLLIN, 0}};
     int x = 0, y = 0, x0 = 0, y0 = 0, down = 0, started = 0, moved = 0;
-    long t0 = 0, t_moved = 0, last_drag = 0;
+    long long t0 = 0, t_moved = 0;
+    long last_drag = 0;
     bool asleep = false;
     char pbuf[256];
     while (!stop && !ui_quit(u)) {
@@ -409,7 +412,8 @@ int main(int argc, char **argv) {
         stay_awake(server.fd >= 0 && ui_sync_screen(u));
         p[2].fd = server.fd;
         p[2].revents = 0;
-        if (poll(p, 3, -1) < 0 && errno != EINTR) break;
+        int ready = poll(p, 3, ui_counting(u) && !asleep && !down ? 0 : -1);    /* idle time counts pages */
+        if (ready < 0 && errno != EINTR) break;
         Refresh r = R_NONE;
         if (server.fd >= 0 && (p[2].revents & (POLLIN | POLLHUP))) r = sync_read(u);
         if (p[1].revents & (POLLIN | POLLHUP)) {
@@ -433,13 +437,13 @@ int main(int argc, char **argv) {
             if (ev.type == EV_ABS && ev.code == ABS_MT_POSITION_X) x = (int)((long)ev.value * (cfg.w - 1) / touch.max_x);
             else if (ev.type == EV_ABS && ev.code == ABS_MT_POSITION_Y) y = (int)((long)ev.value * (cfg.h - 1) / touch.max_y);
             else if (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID) {
-                if (ev.value >= 0) { down = 1; started = 0; moved = 0; t0 = ms_now(); }
+                if (ev.value >= 0) { down = 1; started = 0; moved = 0; t0 = ms_of(&ev); }
                 else down = 0;
             } else if (ev.type == EV_KEY && ev.code == BTN_TOUCH && !ev.value) down = 0;
             else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
                 if (down && !started) { x0 = x; y0 = y; started = 1; }
                 if (started && !moved && (abs(x - x0) > cfg.w / 20 || abs(y - y0) > cfg.w / 20)) {
-                    moved = 1; t_moved = ms_now();
+                    moved = 1; t_moved = ms_of(&ev);
                 }
                 if (asleep) { if (!down) started = 0; continue; }
                 if (down && moved && ms_now() - last_drag > 60) {
@@ -448,7 +452,7 @@ int main(int argc, char **argv) {
                 }
                 if (!down && started) {                    /* finger lifted */
                     /* a press that rested before moving is a hold, and may highlight */
-                    bool held = (moved ? t_moved : ms_now()) - t0 > 450;
+                    bool held = (moved ? t_moved : ms_of(&ev)) - t0 > 450;
                     Event e = {held ? E_HOLD : moved ? E_SWIPE : E_TAP, x, y, x0, y0};
                     Refresh got = ui_event(u, e);
                     if (moved && !held) {
@@ -468,6 +472,7 @@ int main(int argc, char **argv) {
             while (read(touch.fd, &ev, sizeof ev) == sizeof ev) {}
             down = started = 0;
         }
+        if (!ready && !asleep && !down) ui_count_step(u);    /* never under a finger */
     }
     sync_stop();
     stay_awake(false);

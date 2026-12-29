@@ -35,6 +35,8 @@ Stage lib_stage(const LBook *b, long now);
 const char *lib_status(const LBook *b, long now);   /* plain words */
 const char *lib_line(const Library *l, const LBook *b, long now);
 int lib_wpm(const Library *l);
+/* "<before>page N", or nothing while the page is not yet known. */
+void lib_place(const LBook *b, const char *before, char *out, size_t max);
 /* "The Lord of the Rings, Book 2: The Two Towers" is shown as "LOR 02: The Two Towers".
    Only for drawing: the full title is still what a book is known and sorted by. */
 const char *lib_shown(const char *title);

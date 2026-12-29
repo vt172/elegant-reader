@@ -25,6 +25,7 @@ EMSCRIPTEN_KEEPALIVE int sim_start(void) {          /* also called after books a
 }
 EMSCRIPTEN_KEEPALIVE int sim_event(int type, int x, int y, int x0, int y0) {
     Refresh r = ui_event(u, (Event){(EventType)type, x, y, x0, y0});
+    while (ui_counting(u)) ui_count_step(u);
     if (r != R_NONE) ui_draw(u, &c);
     return r;
 }

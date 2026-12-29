@@ -4,10 +4,12 @@
 #include "library.h"
 #include "dict.h"
 #include "ui.h"
+#include "counts.h"
 #include "search.h"
 #include <assert.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utime.h>
 
 static int checks;
 #define OK(x) do { checks++; if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
@@ -67,6 +69,59 @@ static void check_layout(const Chapter *ch, const Style *st) {
     OK(lines == l.lines.n);
     free(want.d); free(got.d);
     layout_free(&l);
+}
+static void write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w"); OK(f); fputs(text, f); fclose(f);
+}
+static void test_counts(void) {
+    Style st = {44, 68, 832, 61, 18, 10, 252, 5, 37, 55, 0};
+    char copy[700], dir[700], blocked[700], file[1400];
+    snprintf(copy, sizeof copy, "%s/counted.epub", data);
+    snprintf(dir, sizeof dir, "%s/counts-test", data);
+    mkdir(dir, 0755);
+    size_t len; char *bytes = read_file(book("moby.epub"), &len);
+    FILE *f = fopen(copy, "wb"); OK(bytes && f); fwrite(bytes, 1, len, f); fclose(f); free(bytes);
+    CountsKey k = {dir, copy, "1.0", &st, 0, 0};
+    OK(counts_stamp(&k));
+    int got[4] = {0}, want[4] = {3, 5, 7, 2};
+    char cmd[800]; snprintf(cmd, sizeof cmd, "rm -rf '%s/counts'", dir); OK(!system(cmd));
+    OK(!counts_load(&k, got, 4));
+    counts_save(&k, want, 4);
+    OK(counts_load(&k, got, 4) && !memcmp(got, want, sizeof want));
+    CountsKey other = k; other.version = "1.1";
+    OK(!counts_load(&other, got, 4));
+    for (int i = 0; i < 10; i++) {          /* every field but the layout's own */
+        Style changed = st;
+        ((int *)&changed)[i]++;
+        other = k; other.style = &changed;
+        OK(!counts_load(&other, got, 4));
+    }
+    OK(!counts_load(&k, got, 3));
+    struct stat was; OK(!stat(copy, &was));
+    struct utimbuf later = {was.st_atime, was.st_mtime + 10}, back = {was.st_atime, was.st_mtime};
+    OK(!utime(copy, &later)); other = k; OK(counts_stamp(&other) && !counts_load(&other, got, 4));
+    f = fopen(copy, "ab"); fputc(0, f); fclose(f);
+    OK(!utime(copy, &back)); other = k; OK(counts_stamp(&other) && !counts_load(&other, got, 4));
+    OK(counts_stamp(&k));
+    /* damaged files */
+    counts_save(&k, want, 4);
+    snprintf(cmd, sizeof cmd, "ls '%s'/counts/*", dir);
+    FILE *p = popen(cmd, "r"); OK(p && fgets(file, sizeof file, p)); pclose(p);
+    file[strcspn(file, "\n")] = 0;
+    char *whole = read_file(file, NULL); OK(whole);
+    char *body = strchr(whole, '\n') + 1;
+    static const char *const bad[] = {"3\n5\n", "3\n5\nseven\n2\n", "3\n5\n0\n2\n", "3\n5\n7\n2"};
+    for (int i = 0; i < 4; i++) {
+        char text[1600];
+        snprintf(text, sizeof text, "%.*s%s", (int)(body - whole), whole, bad[i]);
+        write_file(file, text);
+        OK(!counts_load(&k, got, 4));
+    }
+    free(whole);
+    snprintf(blocked, sizeof blocked, "%s/under", copy);      /* a path under a file cannot be made */
+    other = k; other.data_dir = blocked;
+    counts_save(&other, want, 4);
+    OK(!counts_load(&other, got, 4));
 }
 static void test_parts(void) {
     const char *names[] = {"../parts-ncx.epub", "../parts-nav.epub"};
@@ -616,6 +671,169 @@ static void test_main_author(void) {
     }
 }
 
+/* ---- counting pages after a book opens ---- */
+static Config count_cfg;
+static char count_books[700], count_data[700], count_book[800];
+/* A library of one book and a fresh memory; chapter < 0 means never opened. */
+static void count_setup(const Config *cfg, const char *name, int chapter) {
+    char cmd[2000];
+    snprintf(count_books, sizeof count_books, "%s/count-books", data);
+    snprintf(count_data, sizeof count_data, "%s/count-data", data);
+    snprintf(count_book, sizeof count_book, "%s/%s", count_books, name);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s' '%s' && mkdir -p '%s' '%s' && cp '%s' '%s'",
+             count_books, count_data, count_books, count_data, book(name), count_book);
+    OK(!system(cmd));
+    char path[800];                                          /* in focus, so home is its title page */
+    snprintf(path, sizeof path, "%s/focus.txt", count_data);
+    write_file(path, "T\n");
+    snprintf(path, sizeof path, "%s/state.tsv", count_data);
+    FILE *f = fopen(path, "w"); OK(f);
+    fprintf(f, "book\t%s\tT\tA\t%d\t0\t0\t0\t0\t0\t0\t%d\t\n", count_book, chapter < 0 ? 0 : chapter, chapter >= 0);
+    fclose(f);
+    count_cfg = *cfg; count_cfg.books_dir = count_books; count_cfg.data_dir = count_data;
+}
+typedef struct { int page, pages, finishes, chapter, para, off; } Progress;
+static Progress progress(const Config *cfg) {
+    Library l; lib_open(&l, count_data, cfg->asset_dir);
+    OK(l.books.n == 1);
+    LBook *b = &l.books.d[0];
+    return (Progress){b->page, b->pages, b->finishes, b->chapter, b->para, b->off};
+}
+/* pages in the chapters before `upto`; upto < 0: in all of them */
+static int expected_pages(int upto) {
+    Style st = {44, 68, 832, 61, 18, 10, (int)((2 * 68 + 0.65f * 44) / 0.65f), 340 / 68 + 1, 44 * 16 / 19, 68 * 23 / 28, 0};
+    Book *b = epub_open(count_book, false); OK(b);
+    int n = 0;
+    for (int i = 0; i < b->chapters.n && (upto < 0 || i < upto); i++) {
+        Layout l; layout_chapter(&b->chapters.d[i], &st, &l); n += l.pages.n; layout_free(&l);
+    }
+    epub_free(b);
+    return n;
+}
+static Ui *count_open(Canvas *c) {
+    Ui *u = ui_new(&count_cfg); OK(u);
+    ui_draw(u, c);
+    tap(u, c, 268, 100);
+    return u;
+}
+static void count_all(Ui *u) { for (int i = 0; ui_counting(u); i++) { OK(i < 100); ui_count_step(u); } }
+static char *highlighted(Ui *u, Canvas *c) {
+    ui_event(u, (Event){E_HOLD, 800, 900, 200, 900});       /* held, then drawn across the line */
+    ui_draw(u, c);
+    char path[800];
+    snprintf(path, sizeof path, "%s/highlights.txt", count_data);
+    return read_file(path, NULL);
+}
+static void test_place(void) {
+    LBook b = {0}; char out[40];
+    lib_place(&b, ", ", out, sizeof out); OK(!*out);          /* not yet counted: no "page 0" */
+    b.page = 12;
+    lib_place(&b, ", ", out, sizeof out); OK(!strcmp(out, ", page 12"));
+}
+static int stop_after;
+static bool stop_later(void) { return --stop_after < 0; }
+/* A new book has a title page, which gives its length: counted before it shows. */
+static void test_counting_new(const Config *cfg, Canvas *c) {
+    count_setup(cfg, "moby.epub", -1);
+    Ui *u = count_open(c);
+    OK(!ui_counting(u) && progress(cfg).pages == 0);          /* counted, not yet begun */
+    ui_free(u);
+
+    count_setup(cfg, "moby.epub", -1);                        /* Cancel while it is being counted */
+    count_cfg.big_book = 1; count_cfg.stop = stop_later; stop_after = 2;
+    u = count_open(c);
+    OK(ui_busy(u));
+    ui_work(u); ui_draw(u, c);
+    OK(stop_after < 0 && !ui_counting(u));
+    char cmd[900];
+    snprintf(cmd, sizeof cmd, "test ! -e '%s/counts'", count_data);
+    OK(!system(cmd));                                         /* it was left unfinished */
+    ui_free(u);
+}
+static void test_counting(const Config *cfg, Canvas *c) {
+    size_t size = (size_t)c->w * c->h;
+    uint8_t *before = xrealloc(NULL, size);
+
+    count_setup(cfg, "moby.epub", 2);
+    Ui *u = count_open(c);
+    OK(ui_counting(u) && progress(cfg).pages == 0);
+    memcpy(before, c->px, size);
+    count_all(u);
+    OK(progress(cfg).pages == expected_pages(-1));
+    OK(progress(cfg).page == 1 + expected_pages(2));
+    ui_draw(u, c);
+    OK(memcmp(before, c->px, size));                          /* page number and edges */
+    ui_free(u);
+
+    /* another text size: progress is left alone until counted, the position is not */
+    Progress was = progress(cfg);
+    char path[800];
+    snprintf(path, sizeof path, "%s/size.txt", count_data);
+    write_file(path, "28\n");
+    u = count_open(c);
+    tap(u, c, 400, 400);
+    OK(ui_counting(u));
+    Progress now = progress(cfg);
+    OK(now.pages == was.pages && now.page == was.page && now.finishes == was.finishes);
+    OK(now.chapter != was.chapter || now.para != was.para || now.off != was.off);
+    ui_free(u);
+
+    count_setup(cfg, "moby.epub", 2);
+    u = count_open(c);
+    tap(u, c, 268, 30); tap(u, c, 268, 30);                   /* menu, contents */
+    OK(!ui_counting(u));
+    tap(u, c, 268, 668); tap(u, c, 40, 530); tap(u, c, 200, 700); tap(u, c, 440, 700);   /* search for q */
+    OK(!ui_counting(u));
+    ui_free(u);
+
+    count_setup(cfg, "moby.epub", 2);
+    u = count_open(c);
+    count_all(u); ui_draw(u, c);
+    char *full = highlighted(u, c);
+    ui_free(u);
+    count_setup(cfg, "moby.epub", 2);
+    u = count_open(c);
+    OK(ui_counting(u));
+    char *early = highlighted(u, c);
+    OK(full && early && strstr(full, ", page ") && !strcmp(full, early) && !ui_counting(u));
+    ui_free(u);
+    free(full); free(early);
+
+    count_setup(cfg, "moby.epub", 2);                         /* counted once, then remembered */
+    u = count_open(c); count_all(u); ui_free(u);
+    was = progress(cfg);
+    u = count_open(c);
+    OK(!ui_counting(u) && progress(cfg).pages == was.pages);
+    ui_free(u);
+    snprintf(path, sizeof path, "%s/size.txt", count_data);
+    write_file(path, "28\n");
+    u = count_open(c);
+    OK(ui_counting(u));
+    ui_free(u);
+
+    count_setup(cfg, "moby.epub", 2);                         /* marked finished while counting */
+    u = count_open(c);
+    tap(u, c, 268, 30); tap(u, c, 60, 30);                    /* menu, library */
+    hold(u, c, 268, 100); tap(u, c, 268, 420);                /* the book: I have finished it */
+    count_all(u);
+    Progress done = progress(cfg);
+    OK(done.pages > 1 && done.page == done.pages && done.finishes == 1);
+    ui_free(u);
+
+    count_setup(cfg, "moby.epub", 2);                         /* replaced while counting */
+    u = count_open(c);
+    FILE *f = fopen(count_book, "ab"); OK(f); fputc(0, f); fclose(f);
+    count_all(u); ui_free(u);
+    u = count_open(c);
+    OK(ui_counting(u));
+    ui_free(u);
+
+    count_setup(cfg, "frankenstein.epub", 0);                 /* one chapter: nothing left to count */
+    u = count_open(c);
+    OK(!ui_counting(u) && progress(cfg).pages > 0);
+    ui_free(u);
+    free(before);
+}
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
     Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0, 0, 0};
@@ -632,12 +850,15 @@ static void test_ui(const char *assets) {
     remove(path);
     test_library_device(&cfg, &c);
     test_main_author();
+    test_place();
     remove(path);
     test_section_page(&cfg, &c);
     test_wifi(&cfg, &c);
     test_long_book_and_cancel(&cfg, &c);
     test_sync(&cfg, &c);
     test_many_by_one(&cfg, &c);
+    test_counting_new(&cfg, &c);
+    test_counting(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);
     ui_draw(u, &c);
@@ -684,6 +905,7 @@ int main(int argc, char **argv) {
     test_epub();
     test_parts();
     test_structure();
+    test_counts();
     test_hyphenation();
     test_layout();
     test_giant_chapter();

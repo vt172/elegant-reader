@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "zip.h"
 #include "image.h"
+#include "counts.h"
 #include "library.h"
 #include "layout.h"
 #include "dict.h"
@@ -79,7 +80,9 @@ struct Ui {
     Layout lay;
     int lay_chapter, page;                 /* page within the chapter */
     int plate, leaf, heavy;                       /* the picture looked at; the page of notes */
-    VEC(int) chapter_pages;
+    VEC(int) chapter_pages;                /* -1: not yet counted */
+    int uncounted;
+    CountsKey key;                         /* the open book's, as it was read */
     time_t page_shown;
     double chapter_seconds;
     /* dictionary */
@@ -202,6 +205,12 @@ static void split_title(const char *title, char *num, size_t nn, const char **re
     while (*q == ' ') q++;
     *rest = q;
 }
+static void counted(Ui *u, int chapter, int pages) {
+    if (u->chapter_pages.d[chapter] >= 0) return;
+    u->chapter_pages.d[chapter] = pages;
+    if (--u->uncounted) return;
+    counts_save(&u->key, u->chapter_pages.d, u->chapter_pages.n);
+}
 static int clamp_page(int *page, int pages);
 static void turning(Ui *u, int page, int pages);
 static const char *number_word(int n);
@@ -211,6 +220,7 @@ static void load_layout(Ui *u, int chapter) {
     layout_free(&u->lay);
     layout_chapter(&u->book->chapters.d[chapter], &u->style, &u->lay);
     u->lay_chapter = chapter;
+    counted(u, chapter, u->lay.pages.n);
 }
 static int total_pages(Ui *u) {
     int n = 0;
@@ -278,9 +288,11 @@ static void remember(Ui *u) {
     if (layout_start(&u->lay, u->page, &para, &off)) {
         b->para = para; b->off = off;
     } else { b->para = u->book->chapters.d[u->lay_chapter].paras.n; b->off = 0; }
-    int was = b->page, total = total_pages(u);
-    b->page = global_page(u); b->pages = total;
-    if (b->page >= total && was < total) b->finishes++;
+    if (!u->uncounted) {                  /* until then, what was known stands */
+        int was = b->page, total = total_pages(u);
+        b->page = global_page(u); b->pages = total;
+        if (b->page >= total && was < total) b->finishes++;
+    }
     b->opened = time(NULL);
     if (pg.count) {
         char q[256];
@@ -300,6 +312,23 @@ static void clock_page(Ui *u, bool count_words) {
     if (count_words) { u->lib.words_read += u->lay.pages.d[u->page].words * 1.3; u->lib.seconds_read += sec; }
 }
 
+static long ms_since(const struct timespec *t) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - t->tv_sec) * 1000L + (now.tv_nsec - t->tv_nsec) / 1000000;
+}
+bool ui_counting(const Ui *u) { return u->book && u->uncounted > 0; }
+void ui_count_step(Ui *u) {
+    if (!ui_counting(u)) return;
+    int i = 0;
+    while (u->chapter_pages.d[i] >= 0) i++;
+    Layout l;                             /* apart from the page on screen */
+    layout_chapter(&u->book->chapters.d[i], &u->style, &l);
+    counted(u, i, l.pages.n);
+    layout_free(&l);
+    if (!u->uncounted && current(u)->opened) remember(u);     /* a book not yet begun has no progress */
+}
+static void finish_count(Ui *u) { while (ui_counting(u)) ui_count_step(u); }
 #define BIG_BOOK 1000000     /* bytes of text: past this, opening is a wait worth mentioning */
 static bool long_book(Ui *u, int index) {
     if (u->cur == index && u->book) return false;
@@ -319,8 +348,10 @@ static bool too_heavy(Ui *u, int index) {
 }
 static void forget_book(Ui *u) {
     epub_free(u->book); layout_free(&u->lay);
-    u->book = NULL; u->cur = -1; u->lay_chapter = -1; u->chapter_pages.n = 0;
+    u->book = NULL; u->cur = -1; u->lay_chapter = -1; u->chapter_pages.n = 0; u->uncounted = 0;
 }
+/* "Cancel", touched while a long book is on its way. */
+static bool thought_better(Ui *u) { return u->loading && u->cfg.stop && u->cfg.stop(); }
 static bool open_book(Ui *u, int index) {
     if (u->cur != index || !u->book) {
         forget_book(u);                         /* the last one's room is wanted first */
@@ -328,19 +359,26 @@ static bool open_book(Ui *u, int index) {
             u->heavy = index; u->picked_from = u->screen; u->screen = S_HEAVY;
             return true;
         }
-        Book *bk = epub_open(u->lib.books.d[index].path, false);
+        struct timespec from, read;
+        clock_gettime(CLOCK_MONOTONIC, &from);
+        CountsKey key = {u->cfg.data_dir, u->lib.books.d[index].path, u->version, &u->style, 0, 0};
+        bool stamped = counts_stamp(&key);
+        Book *bk = epub_open(key.book_path, false);
         if (!bk || !bk->chapters.n) { epub_free(bk); return false; }
+        long reading = ms_since(&from);
+        clock_gettime(CLOCK_MONOTONIC, &read);
         epub_free(u->book);
         u->book = bk; u->cur = index; u->lay_chapter = -1;
         u->chapter_pages.n = 0;
-        for (int i = 0; i < bk->chapters.n; i++) {
-            if (u->work == 0 && u->loading && u->cfg.stop && u->cfg.stop()) {    /* thought better of it */
-                forget_book(u);
-                return false;
-            }
-            load_layout(u, i);
-            PUSH(u->chapter_pages, u->lay.pages.n);
+        for (int i = 0; i < bk->chapters.n; i++) PUSH(u->chapter_pages, -1);
+        u->uncounted = bk->chapters.n;
+        u->key = key;
+        int *saved = xrealloc(NULL, (size_t)bk->chapters.n * sizeof *saved);
+        if (stamped && counts_load(&u->key, saved, bk->chapters.n)) {
+            memcpy(u->chapter_pages.d, saved, (size_t)bk->chapters.n * sizeof *saved);
+            u->uncounted = 0;
         }
+        free(saved);
         LBook *b = current(u);
         if (!b->opened) b->chapter = bk->start;
         int ch = b->chapter >= 0 && b->chapter < bk->chapters.n ? b->chapter : 0;
@@ -348,6 +386,13 @@ static bool open_book(Ui *u, int index) {
         u->page = b->para >= bk->chapters.d[ch].paras.n && b->opened ? u->lay.pages.n - 1
                                                                       : layout_find(&u->lay, b->para, b->off);
         u->chapter_seconds = 0;
+        bool stop = thought_better(u);
+        while (!stop && !b->opened && ui_counting(u)) {     /* its title page gives the length */
+            ui_count_step(u);
+            stop = ui_counting(u) && thought_better(u);
+        }
+        if (stop) { forget_book(u); return false; }
+        fprintf(stderr, "opened \"%s\": read %ld ms, layout %ld ms\n", u->lib.books.d[index].title, reading, ms_since(&read));
     }
     if (!current(u)->opened) {                  /* a new book is introduced first */
         u->picked_from = u->screen;
@@ -376,6 +421,7 @@ static Refresh turn(Ui *u, int dir) {
 }
 
 static void find_passages(Ui *u) {
+    finish_count(u);
     int ch = u->lay_chapter, page = u->page;
     book_search(u->book, u->query, &u->hits);
     u->hit_pages.n = 0;
@@ -546,7 +592,7 @@ static float page_top(Ui *u) { return u->page || u->book->chapters.d[u->lay_chap
 static void draw_page(Ui *u, bool folio) {
     const Chapter *ch = &u->book->chapters.d[u->lay_chapter];
     Page pg = u->lay.pages.d[u->page];
-    edges(u, fraction(u));
+    if (!u->uncounted) edges(u, fraction(u));
     int battery = u->cfg.dev.battery();
     bool low = battery >= 0 && battery <= 15 && !u->cfg.dev.charging();
     if (folio)                                  /* the running head: the book, or a warning in its place */
@@ -602,7 +648,7 @@ static void draw_page(Ui *u, bool folio) {
         T(u, 0, y + 68, 536, F_ITALIC, 22, 30, CENTER, 0, a);
         T(u, 0, y + 98, 536, F_ITALIC, 22, 30, CENTER, 0, b);
     }
-    if (folio) {
+    if (folio && !u->uncounted) {
         char n[16];
         snprintf(n, sizeof n, "%d", global_page(u));
         T(u, 60, 676, 416, F_REGULAR, 17, 0, CENTER, 0, n);
@@ -1148,6 +1194,7 @@ static int word_at(Ui *u, int x, int y, char *out, int max) {
     return -1;
 }
 static void highlight(Ui *u, int from, int to) {
+    finish_count(u);
     char path[1100];
     snprintf(path, sizeof path, "%s/highlights.txt", u->cfg.data_dir);
     FILE *f = fopen(path, "a");
@@ -1309,7 +1356,11 @@ static void draw_home(Ui *u) {
         for (int i = 0; i < k; i++) T(u, 60, 232 + i * 36, 416, F_ITALIC, 23, 36, CENTER, 0, lines[i]);
         char s[200];
         if (focus) snprintf(s, sizeof s, "%s", fit(u, F_ITALIC, 22, 0, lib_line(&u->lib, b, now), 490));
-        else snprintf(s, sizeof s, "where you left off, page %d", b->page);
+        else {
+            char at[40];
+            lib_place(b, ", ", at, sizeof at);
+            snprintf(s, sizeof s, "where you left off%s", at);
+        }
         T(u, 0, 248 + k * 36 > 336 ? 248 + k * 36 : 336, 536, F_ITALIC, 22, 0, CENTER, 0, s);
     } else T(u, 60, 268, 416, F_ITALIC, 23, 36, CENTER, 0, lib_line(&u->lib, b, now));
     btn(u, 0, 60, 536, 320, A_OPEN, book_index(u, b));
@@ -1778,8 +1829,9 @@ static void draw_sleep(Ui *u) {
         float lh = size * 1.26f, y = 330 - k * lh / 2;
         for (int i = 0; i < k; i++) T(u, 56, y + i * lh, 424, F_ITALIC, size, lh, CENTER, 0, lines[i]);
         box(u, 208, 500, 120, 1, INK);
-        char s[320], caps[320];
-        snprintf(s, sizeof s, "%s \xC2\xB7 page %d", lib_shown(b->title), b->page);
+        char s[320], caps[320], at[40];
+        lib_place(b, " \xC2\xB7 ", at, sizeof at);
+        snprintf(s, sizeof s, "%s%s", lib_shown(b->title), at);
         upper(caps, sizeof caps, s);
         char two[3][200];
         int tn = title_lines(u, caps, F_REGULAR, 19, 380, two, 3);    /* 380, plus the letter spacing */
@@ -1895,6 +1947,7 @@ static Refresh act(Ui *u, Action a, int arg) {
     }
     case A_FINISH: {
         LBook *b = &u->lib.books.d[u->pick];
+        if (u->pick == u->cur) finish_count(u);        /* or the end of the count would write over the mark */
         const char *titles[5];
         int n = focused(u, titles), at = in_focus(titles, n, b->title);
         if (at >= 0) { memmove(titles + at, titles + at + 1, sizeof *titles * (size_t)(n - at - 1)); lib_set_focus(&u->lib, titles, n - 1); }
@@ -1929,6 +1982,7 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
     case A_CONTENTS:
         u->contents_find = true;
+        finish_count(u);
         return go(u, S_CONTENTS);
     case A_DEVICE:
         if (!arg) u->under = u->screen == S_MENU ? S_READ : u->screen;     /* arg: back from updating */
@@ -1962,7 +2016,7 @@ static Refresh act(Ui *u, Action a, int arg) {
         load_layout(u, arg); u->page = 0; u->chapter_seconds = 0; u->page_shown = time(NULL);
         u->screen = S_READ; remember(u); return R_FULL;
     case A_PLATE: u->plate = arg; u->screen = S_PLATE; return R_FULL;      /* a picture wants a clean sheet */
-    case A_NOTES: u->leaf = 0; return go(u, S_NOTES);
+    case A_NOTES: finish_count(u); u->leaf = 0; return go(u, S_NOTES);   /* it says which page to go back to */
     case A_BEGIN: u->screen = S_READ; u->page_shown = time(NULL); remember(u); return R_FULL;
     case A_BACK:
         if (u->screen == S_TITLE || u->screen == S_HEAVY) return go(u, u->picked_from);
