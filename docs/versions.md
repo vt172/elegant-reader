@@ -98,5 +98,6 @@ The name is part of `VERSION`.
 | 0.60 | Hugo | The Littré for French books, added from the companion app |
 | 0.60.1 | Hugo | French is recognised from the text, not only the book's mark |
 | 0.60.2 | Hugo | Holding a word opens its entry faster |
+| 0.60.3 | Hugo | Books you have started open without waiting for every page to be counted |
 
 Next: I.
