@@ -90,5 +90,6 @@ The name is part of `VERSION`.
 | 0.58.4 | Faulkner | The Kindle takes in what the computer sends without pressing Done |
 | 0.58.5 | Faulkner | The Device page, tidier |
 | 0.58.6 | Faulkner | Sections are listed like titles and authors, with subtitle and number of books |
+| 0.58.7 | Faulkner | A title page for new books, Cancel while updating, pages in figures, a notice for long books |
 
 Next: G.

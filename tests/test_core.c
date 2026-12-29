@@ -308,7 +308,10 @@ static void test_focus(const Config *cfg, Canvas *c) {
     free(l);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
-    tap(u, c, 268, 450);                                      /* open the second, Persuasion */
+    tap(u, c, 268, 450);                                      /* pick up the second, Persuasion: new, */
+    ui_draw(u, c); OK(blank(c, 420, 600));                    /* so its title page first */
+    tap(u, c, 60, 30); ui_draw(u, c);                         /* put it down again */
+    tap(u, c, 268, 450); tap(u, c, 268, 684);                 /* and this time, open it */
     tap(u, c, 268, 30); tap(u, c, 60, 30);                    /* menu, library: it now comes first */
     ui_event(u, (Event){E_HOLD, 536, 300, 536, 300}); ui_draw(u, c);     /* hold the first: take it out */
     tap(u, c, 268, 506); tap(u, c, 268, 100);              /* out of focus, and past the goodbye */
@@ -374,6 +377,21 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     tap(u, c, 268, 30); tap(u, c, 268, 400);                  /* bar, and away again */
     tap(u, c, 268, 668 - 8);
     ui_free(u);
+}
+
+static void test_long_book_and_cancel(Config *cfg, Canvas *c) {
+    cfg->big_book = 1;
+    Ui *u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 268, 30); tap(u, c, 440, 30);                   /* bar, Device */
+    tap(u, c, 330, 460);                                      /* look for a newer one */
+    OK(ui_update_wanted(u));
+    ui_draw(u, c);
+    tap(u, c, 268, 684); OK(ui_update_cancelled(u));
+    ui_update_done(u, false); ui_draw(u, c);
+    OK(!ui_restart(u));
+    ui_free(u);
+    cfg->big_book = 0;
 }
 
 static char asked[128];
@@ -475,7 +493,7 @@ static void test_main_author(void) {
 
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
-    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0};
     char path[600];
     snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
     Ui *u = ui_new(&cfg);
@@ -492,12 +510,14 @@ static void test_ui(const char *assets) {
     remove(path);
     test_section_page(&cfg, &c);
     test_wifi(&cfg, &c);
+    test_long_book_and_cancel(&cfg, &c);
     test_sync(&cfg, &c);
     test_many_by_one(&cfg, &c);
     remove(path);
     u = ui_new(&cfg);
     ui_draw(u, &c);
     tap(u, &c, 268, 100);                                     /* open the first book */
+    tap(u, &c, 268, 684);                                     /* past its title page */
     for (int i = 0; i < 80; i++) tap(u, &c, 400, 400);        /* past the last page */
     for (int i = 0; i < 80; i++) tap(u, &c, 50, 400);         /* and back past the first */
     ui_event(u, (Event){E_HOLD, 400, 800, 400, 800}); ui_draw(u, &c);
@@ -512,7 +532,8 @@ static void test_ui(const char *assets) {
     tap(u, &c, 60, 40); tap(u, &c, 268, 60);                  /* contents, back to the page */
     tap(u, &c, 268, 30); tap(u, &c, 60, 30);                  /* menu, library */
     tap(u, &c, 180, 670); tap(u, &c, 200, 130); tap(u, &c, 300, 130); tap(u, &c, 60, 40);
-    tap(u, &c, 268, 100); tap(u, &c, 268, 30); tap(u, &c, 440, 30);   /* menu, device */
+    tap(u, &c, 268, 100); tap(u, &c, 268, 684);                  /* another, past its title page if new */
+    tap(u, &c, 268, 30); tap(u, &c, 440, 30);                     /* menu, device */
     hold(u, &c, 100, 250); ui_work(u); ui_draw(u, &c);         /* Wi-Fi */
     tap(u, &c, 450, 122); OK(air == 1);
     tap(u, &c, 396, 122); OK(air == 0);

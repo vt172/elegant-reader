@@ -212,8 +212,8 @@ static bool present(Ui *u, Canvas *c, Refresh r) {
 }
 
 /* The updater is a script beside the reader; each thing it says is shown as it says it. */
-static void update(Ui *u, Canvas *c, const Config *cfg) {
-    char cmd[1400], line[200];
+static void update(Ui *u, Canvas *c, const Config *cfg, const Touch *touch) {
+    char cmd[1400], buf[400];
     present(u, c, R_PAGE);
     if (get_air()) {
         ui_update_line(u, "Wi-Fi is off.");
@@ -221,19 +221,60 @@ static void update(Ui *u, Canvas *c, const Config *cfg) {
         present(u, c, R_PAGE);
         return;
     }
-    if (!get_wifi()) { set_wifi(1); sleep(8); }                     /* time to join a known network */
+    int wait = 0;
+    if (!get_wifi()) { set_wifi(1); wait = 8; }                     /* time to join a known network */
     prop_set("com.lab126.powerd", "preventScreenSaver", 1);
-    snprintf(cmd, sizeof cmd, "sh '%s/../update.sh' /mnt/us 2>/dev/null", cfg->asset_dir);
-    FILE *f = popen(cmd, "r");
-    while (f && fgets(line, sizeof line, f)) {
-        line[strcspn(line, "\r\n")] = 0;
-        ui_update_line(u, line);
-        present(u, c, R_PAGE);
+    snprintf(cmd, sizeof cmd, "sleep %d; exec sh '%s/../update.sh' /mnt/us 2>/dev/null", wait, cfg->asset_dir);
+    int out[2] = {-1, -1};
+    pid_t pid = pipe(out) ? -1 : fork();
+    if (!pid) {
+        setpgid(0, 0);                                              /* so that Cancel reaches the download */
+        dup2(out[1], 1);
+        close(out[0]); close(out[1]);
+        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        _exit(127);
     }
-    int status = f ? pclose(f) : -1;
-    if (!f) ui_update_line(u, "It could not start.");
+    if (out[1] >= 0) close(out[1]);
+    if (pid > 0) setpgid(pid, pid);
+    struct pollfd p[2] = {{out[0], POLLIN, 0}, {touch->fd, POLLIN, 0}};
+    int x = 0, y = 0, held = 0, n = 0;
+    bool stopped = false;
+    while (pid > 0) {
+        if (poll(p, 2, -1) < 0) { if (errno == EINTR) continue; break; }
+        struct input_event ev;
+        while (read(touch->fd, &ev, sizeof ev) == sizeof ev) {
+            if (ev.type == EV_ABS && ev.code == ABS_MT_POSITION_X) x = (int)((long)ev.value * (cfg->w - 1) / touch->max_x);
+            else if (ev.type == EV_ABS && ev.code == ABS_MT_POSITION_Y) y = (int)((long)ev.value * (cfg->h - 1) / touch->max_y);
+            else if (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value >= 0) held = 1;
+            else if (ev.type == EV_SYN && ev.code == SYN_REPORT) continue;
+            else if (held && ((ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID) ||
+                              (ev.type == EV_KEY && ev.code == BTN_TOUCH && !ev.value))) {
+                held = 0;
+                if (ui_event(u, (Event){E_TAP, x, y, x, y}) != R_NONE) present(u, c, R_PAGE);
+                if (ui_update_cancelled(u) && !stopped) { stopped = true; kill(-pid, SIGTERM); }
+            }
+        }
+        if (!(p[0].revents & (POLLIN | POLLHUP))) continue;
+        ssize_t got = read(out[0], buf + n, sizeof buf - 1 - n);
+        if (got <= 0) break;
+        n += got;
+        buf[n] = 0;
+        for (char *nl; (nl = strchr(buf, '\n'));) {
+            *nl = 0;
+            if (!stopped) ui_update_line(u, buf);
+            else if (!strcmp(buf, "Installing.")) ui_update_line(u, buf);  /* too late: it finishes */
+            n -= nl + 1 - buf;
+            memmove(buf, nl + 1, n + 1);
+            present(u, c, R_PAGE);
+        }
+        if (n == sizeof buf - 1) n = 0;
+    }
+    if (out[0] >= 0) close(out[0]);
+    int status = -1;
+    if (pid > 0) while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    else ui_update_line(u, "It could not start.");
     prop_set("com.lab126.powerd", "preventScreenSaver", 0);
-    ui_update_done(u, status == 0);
+    ui_update_done(u, pid > 0 && WIFEXITED(status) && !WEXITSTATUS(status));
     present(u, c, R_PAGE);
 }
 /* The server behind the Sync screen: a program beside the reader, run only while the screen is open. */
@@ -311,7 +352,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "device %s (%s), %ux%u\n", st.device_name, st.device_platform, st.view_width, st.view_height);
 
     Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging, networks, join},
-                  (int)st.view_width, (int)st.view_height};
+                  (int)st.view_width, (int)st.view_height, 0};
     static char log_path[1100];              /* what the Kindle said of the networks, should the list look wrong */
     snprintf(log_path, sizeof log_path, "%s/wifi-log.txt", argv[2]);
     net_log = log_path;
@@ -391,9 +432,14 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        if (ui_update_wanted(u)) update(u, &c, &cfg);
+        if (ui_update_wanted(u)) update(u, &c, &cfg, &touch);
         else if (r != R_NONE) present(u, &c, r);
-        if (ui_busy(u)) present(u, &c, ui_work(u));          /* the screen has said so; now do it */
+        if (ui_busy(u)) {                                     /* the screen has said so; now do it */
+            present(u, &c, ui_work(u));
+            struct input_event ev;                            /* taps made while waiting meant nothing */
+            while (read(touch.fd, &ev, sizeof ev) == sizeof ev) {}
+            down = started = 0;
+        }
     }
     sync_stop();
     stay_awake(false);

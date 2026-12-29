@@ -4,6 +4,7 @@
 /* Every screen of the reader. Coordinates are those of the approved mockup
    (536 x 724) and are scaled to the panel, 2x on the Kindle. */
 #include "ui.h"
+#include "zip.h"
 #include "library.h"
 #include "layout.h"
 #include "dict.h"
@@ -15,13 +16,13 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE, S_WIFI, S_JOIN, S_SYNC, S_TITLE } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_RADIO, A_DARK, A_PAGE_NEXT, A_RESUME,
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
-    A_UPDATE, A_RESTART,
+    A_UPDATE, A_RESTART, A_CANCEL, A_BEGIN,
     A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
     A_SYNC, A_SYNC_DONE
 } Action;
@@ -45,14 +46,17 @@ struct Ui {
     int reveal;                            /* a book the chooser should turn to, or -1 */
     bool finished;                         /* which goodbye: read to the end, or let go */
     Screen under;                          /* where the device page was opened from */
+    Screen picked_from;                    /* where a new book was picked up */
     char query[64];
     char update_lines[6][128];
+    bool cancel, installing;               /* asked to stop; too late to */
+    int opening;                           /* a long book on its way */
     int nupdate, updating;                 /* updating: 1 wanted, 2 running, 3 nothing changed, 4 installed */
     bool restart;
     Network nets[12];
     int nnets, net, layer;                 /* net: the one being joined; layer: of the keys */
     char pass[64];
-    int work;                              /* 1: look round, 2: join */
+    int work;                              /* 1: look round, 2: join, 3: open a long book */
     bool refused;
     char sync_code[8], sync_address[40];
     bool sync_met, sync_over;
@@ -126,7 +130,7 @@ static const char *number_word(int n);
 static void turning(Ui *u, int page, int pages) {
     if (pages < 2) return;
     char s[48];
-    snprintf(s, sizeof s, "%s of %s", number_word(page + 1), number_word(pages));
+    snprintf(s, sizeof s, "%d of %d", page + 1, pages);
     T(u, 60, FOOT, 200, F_ITALIC, 22, 40, LEFT, 0, s);
     T(u, 276, FOOT, 200, F_ITALIC, 22, 40, RIGHT, 0, "more");
     btn(u, 356, FOOT - 20, 180, 80, A_MORE, 0);
@@ -285,6 +289,14 @@ static void clock_page(Ui *u, bool count_words) {
     if (count_words) { u->lib.words_read += u->lay.pages.d[u->page].words * 1.3; u->lib.seconds_read += sec; }
 }
 
+#define BIG_BOOK 1000000     /* bytes of text: past this, opening is a wait worth mentioning */
+static bool long_book(Ui *u, int index) {
+    if (u->cur == index && u->book) return false;
+    Zip *z = zip_open(u->lib.books.d[index].path);
+    long n = z ? zip_weight(z) : 0;
+    zip_close(z);
+    return n > (u->cfg.big_book ? u->cfg.big_book : BIG_BOOK);
+}
 static bool open_book(Ui *u, int index) {
     if (u->cur != index || !u->book) {
         Book *bk = epub_open(u->lib.books.d[index].path, false);
@@ -303,6 +315,11 @@ static bool open_book(Ui *u, int index) {
         u->page = b->para >= bk->chapters.d[ch].paras.n && b->opened ? u->lay.pages.n - 1
                                                                       : layout_find(&u->lay, b->para, b->off);
         u->chapter_seconds = 0;
+    }
+    if (!current(u)->opened) {                  /* a new book is introduced first */
+        u->picked_from = u->screen;
+        u->screen = S_TITLE;
+        return true;
     }
     u->screen = S_READ;
     u->page_shown = time(NULL);
@@ -643,6 +660,7 @@ Refresh ui_work(Ui *u) {
     int job = u->work;
     u->work = 0;
     if (!job) return R_NONE;
+    if (job == 3) { open_book(u, u->opening); return R_FULL; }   /* if it will not open, the page returns */
     if (job == 2) {
         u->refused = !d->join || !d->join(u->nets[u->net].ssid, u->nets[u->net].known ? NULL : u->pass);
         memset(u->pass, 0, sizeof u->pass);
@@ -762,16 +780,53 @@ bool ui_update_wanted(Ui *u) {
     return true;
 }
 void ui_update_line(Ui *u, const char *line) {
+    if (!strcmp(line, "Installing.")) u->installing = true;
     if (u->nupdate == 6) { memmove(u->update_lines, u->update_lines[1], sizeof u->update_lines[0] * 5); u->nupdate--; }
     snprintf(u->update_lines[u->nupdate++], 128, "%s", line);
 }
-void ui_update_done(Ui *u, bool installed) { u->updating = installed ? 4 : 3; }
+bool ui_update_cancelled(const Ui *u) { return u->cancel; }
+void ui_update_done(Ui *u, bool installed) {
+    if (u->cancel && !installed) ui_update_line(u, "Stopped. Nothing has changed.");
+    u->updating = installed ? 4 : 3;
+}
 bool ui_restart(const Ui *u) { return u->restart; }
+static int wrap(Ui *u, const char *s, Face f, float size, float track, float max, char lines[][200], int most);
+static void draw_title(Ui *u) {
+    LBook *b = current(u);
+    char lines[3][200], pages[32];
+    int k = wrap(u, lib_shown(b->title), F_REGULAR, 40, 0, 416, lines, 3), n = total_pages(u);
+    if (k > 3) k = 3;
+    float y = 280 - k * 25;
+    way(u, LEFT, "BACK", A_BACK, 0);
+    for (int i = 0; i < k; i++, y += 50)
+        T(u, 60, y, 416, F_REGULAR, 40, 50, CENTER, 0, fit(u, F_REGULAR, 40, 0, lines[i], 416));
+    T(u, 60, y + 14, 416, F_ITALIC, 24, 32, CENTER, 0, fit(u, F_ITALIC, 24, 0, b->by, 416));
+    snprintf(pages, sizeof pages, n == 1 ? "1 page" : "%d pages", n);
+    T(u, 60, y + 62, 416, F_REGULAR, 20, 28, CENTER, 0, pages);
+    /* the one solid thing on the page: black, its words cut out of it */
+    float bw = tw(u, F_REGULAR, 30, "Open", 0) + 150, bx = 268 - bw / 2;
+    T(u, 60, 628, 416, F_REGULAR, 30, 64, CENTER, 0, "Open");
+    for (int py = (int)(628 * u->s); py < (int)(692 * u->s); py++)
+        for (int px = (int)(bx * u->s); px < (int)((bx + bw) * u->s); px++)
+            u->c->px[py * u->c->w + px] = 255 - u->c->px[py * u->c->w + px];
+    btn(u, bx - 20, 612, bw + 40, 96, A_BEGIN, 0);
+}
+static void draw_opening(Ui *u) {
+    char lines[3][200];
+    int k = wrap(u, lib_shown(u->lib.books.d[u->opening].title), F_REGULAR, 30, 0, 416, lines, 3);
+    if (k > 2) k = 2;
+    for (int i = 0; i < k; i++)
+        T(u, 60, 310 - k * 20 + i * 40, 416, F_REGULAR, 30, 40, CENTER, 0, fit(u, F_REGULAR, 30, 0, lines[i], 416));
+    T(u, 60, 318 + k * 20, 416, F_ITALIC, 22, 30, CENTER, 0, "A long one. Give it a moment.");
+}
 static void draw_update(Ui *u) {
     T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Update");
     for (int i = 0; i < u->nupdate; i++)
         T(u, 60, 200 + i * 44, 416, F_ITALIC, 24, 34, LEFT, 0, fit(u, F_ITALIC, 24, 0, u->update_lines[i], 416));
-    if (u->updating < 3) return;                     /* nothing to press while it works */
+    if (u->updating < 3) {                          /* until it installs, you may think better of it */
+        if (!u->installing && !u->cancel) deed(u, "Cancel", A_CANCEL, 0);
+        return;
+    }
     bool new = u->updating == 4;
     deed(u, new ? "Restart" : "Done", new ? A_RESTART : A_DEVICE, 1);
 }
@@ -1554,6 +1609,8 @@ void ui_draw(Ui *u, Canvas *c) {
     u->s = c->w / 536.0f;
     u->buttons.n = 0;
     gfx_fill(c, 0, 0, c->w, c->h, 255);
+    if (u->work == 3) draw_opening(u);
+    else
     switch (u->screen) {
     case S_HOME: draw_home(u); break;
     case S_ALL: draw_all(u); break;
@@ -1570,6 +1627,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_DEVICE: draw_device(u); break;
     case S_DICT: draw_dict(u); break;
     case S_UPDATE: draw_update(u); break;
+    case S_TITLE: draw_title(u); break;
     case S_WIFI: draw_wifi(u); break;
     case S_JOIN: draw_join(u); break;
     case S_SYNC: draw_sync(u); break;
@@ -1660,7 +1718,9 @@ static Refresh act(Ui *u, Action a, int arg) {
         if (!u->query[0]) return R_NONE;
         if (u->in_book) { find_passages(u); return go(u, S_PASSAGES); }
         u->found_page = 0; return go(u, S_FOUND);
-    case A_OPEN: return open_book(u, arg) ? R_FULL : R_NONE;
+    case A_OPEN:
+        if (long_book(u, arg)) { u->work = 3; u->opening = arg; return R_PAGE; }
+        return open_book(u, arg) ? R_FULL : R_NONE;
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
     case A_CONTENTS:
@@ -1690,13 +1750,16 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_SYNC_DONE:
         if (u->stale) { begin_again(u); return R_NONE; }          /* see what it brought */
         return go(u, S_DEVICE);
-    case A_UPDATE: u->nupdate = 0; u->updating = 1; return go(u, S_UPDATE);
+    case A_UPDATE: u->nupdate = 0; u->cancel = u->installing = false; u->updating = 1; return go(u, S_UPDATE);
     case A_RESTART: u->restart = u->quit = true; return R_NONE;
     case A_BAR_HIDE: return R_PAGE;
+    case A_CANCEL: u->cancel = true; ui_update_line(u, "Stopping."); return R_PAGE;
     case A_CHAPTER:
         load_layout(u, arg); u->page = 0; u->chapter_seconds = 0; u->page_shown = time(NULL);
         u->screen = S_READ; remember(u); return R_FULL;
+    case A_BEGIN: u->screen = S_READ; u->page_shown = time(NULL); remember(u); return R_FULL;
     case A_BACK:
+        if (u->screen == S_TITLE) return go(u, u->picked_from);
         if (u->screen == S_DEVICE && u->under != S_READ) return go(u, u->under);
         u->page_shown = time(NULL); return go(u, S_READ);
     case A_MORE:

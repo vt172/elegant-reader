@@ -62,6 +62,7 @@ while read -r sum path; do
     echo "$path" >>"$STAGE/changed"
 done <"$STAGE/list"
 
+trap '' INT TERM        # from here it finishes, whatever is tapped
 echo "Installing."
 # run.sh goes back to the old reader if the new one never shows a page
 if grep -qx extensions/elegant-reader/elegant-reader "$STAGE/changed"; then
