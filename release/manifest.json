@@ -1,9 +1,9 @@
 {
- "version": "0.55.1 Calvino",
- "notes": "Wi-Fi lists the networks around; the library shortcut cannot stop an update",
+ "version": "0.55.2 Calvino",
+ "notes": "The app never opens blank: it shows its page at once and says what it is waiting for",
  "files": {
-  "documents/elegant-reader.sh": "840196a6a1c96970252043eff075bc84a4dd62d1da5717f3b047545da7036df1",
-  "extensions/elegant-reader/VERSION": "1e0bb019454fc42b7170c18dbbbc9d5a47291f095632fe1e5650002d7fbeb934",
+  "documents/elegant-reader.sh": "138156d5129f856be553497d1c886ffb69a9de988ff509d4c4d63f74f5267579",
+  "extensions/elegant-reader/VERSION": "63445febd26859562994061c6e07dc95b014004c732860e5b50c1d1450150411",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "1e0bb019454fc42b7170c18dbbbc9d5a47291f095632fe1e5650002d7fbeb934",
+  "VERSION": "63445febd26859562994061c6e07dc95b014004c732860e5b50c1d1450150411",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
-  "er_app.py": "cd424d6a697c88cb7c05a83867175e62d0426196eb62e7ec86d5ee5046f532c4",
+  "er_app.py": "4110c06ee4ba078a974699ffa7a6f94b37eaea7d9139fd3ffe0ecb3790542b3e",
   "er_meta.py": "31d27eb99da70e81d8666f7e2fb89b68c6e22fef3f7b5a79270a655674016bd6",
   "er_mtp.py": "16590623153e1d19197c0633ea72b8495e58ee12f55d9c2b11e151164b61891a",
   "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
-  "index.html": "d9341b2c583bd716b3fb33490f13ca7931ca753af1edb44e9fe914c1c93114ca"
+  "index.html": "17bc6f8a2ffc2267c60da0e9fb48cfcc2a2c6fa022e5e48f79414a8833b7919e"
  }
 }

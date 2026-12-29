@@ -204,6 +204,10 @@ class Companion:
     def _batch(self):
         return getattr(self.device, "batch", contextlib.nullcontext)()
 
+    def note(self, text):
+        """A line for ~/.elegant-reader/app.log, so that a stall can be seen afterwards."""
+        print(time.strftime("%H:%M:%S"), text, file=sys.stderr, flush=True)
+
     def _need_device(self):
         if self.device is not self.cable and self.device.connect():
             return
@@ -223,7 +227,9 @@ class Companion:
         for hosts in (lambda: last, lambda: find_kindles(port)):      # where it was, then ask around
             for host in hosts():
                 device = WifiDevice(host, known["code"], port)
-                if device.connect():
+                answered = device.connect()
+                self.note(f"wifi: {host} {'answered' if answered else 'did not answer'}")
+                if answered:
                     self.device = device
                     self._save("wifi.json", {**known, "host": host})
                     return True
@@ -282,9 +288,19 @@ class Companion:
                 yield path, e
 
     def state(self):
-        self._need_device()
-        with self._batch():
-            return self._state()
+        began = time.monotonic()
+        self.note("state: looking for the Kindle")
+        self.progress = "Looking for your Kindle…"
+        try:
+            self._need_device()
+            self.note(f"state: found, {'cable' if self.device is self.cable else 'wifi'}")
+            self.progress = "Reading your Kindle…"
+            with self._batch():
+                shelf = self._state()
+            self.note(f"state: {len(shelf['books'])} books in {time.monotonic() - began:.1f}s")
+            return shelf
+        finally:
+            self.progress = ""
 
     def _state(self):
         self._learn_code()
@@ -293,6 +309,7 @@ class Companion:
         for path, e in self._books():
             key = f"{path}:{e['size']}"
             if key not in cache:           # fetch each book once to learn its title
+                self.progress = f"Reading a new book: {e['name']}"
                 local = os.path.join(self.tmp, "meta.epub")
                 self.device.read(path, local)
                 cache[key] = book_meta(local, e["name"])
@@ -812,6 +829,10 @@ def make_server(companion, key, port=0):
                     return self.reply(200, companion.lookup(query["path"][0]))
                 if route == ("POST", "/api/dismiss"):
                     return self.reply(200, companion.dismiss(**json.loads(body)))
+                if route == ("GET", "/api/latest"):     # GitHub, not the Kindle: never waits for it
+                    out = companion.latest()
+                    out["app_behind"] = companion.app_is_behind(out)
+                    return self.reply(200, out)
                 with companion.lock:
                     if route == ("GET", "/api/state"):
                         out = companion.state()
@@ -833,9 +854,6 @@ def make_server(companion, key, port=0):
                         out = companion.sync()
                     elif route == ("POST", "/api/retitle"):
                         out = companion.retitle(json.loads(body))
-                    elif route == ("GET", "/api/latest"):
-                        out = companion.latest()
-                        out["app_behind"] = companion.app_is_behind(out)
                     elif route == ("POST", "/api/update"):
                         out = companion.update()
                     elif route == ("POST", "/api/update-app"):

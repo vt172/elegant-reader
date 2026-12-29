@@ -76,5 +76,6 @@ The name is part of `VERSION`.
 | 0.54.2 | Borges | The Mac app can update itself with no Kindle plugged in |
 | 0.55 | Calvino | Sync the app and the reader over Wi-Fi |
 | 0.55.1 | Calvino | Wi-Fi lists the networks around; the library shortcut cannot stop an update |
+| 0.55.2 | Calvino | The app never opens blank: it shows its page at once and says what it is waiting for |
 
 Next: D.

@@ -711,6 +711,10 @@ async function arrive() {
   kindle = fresh; away = false;
 }
 (async function connect() {
+  if (!kindle && !message) { message = 'Looking for your Kindle…'; render(); }     // never a blank page
+  const watch = setInterval(async () => {
+    try { const p = (await api('/api/progress')).progress; if (p && !busy) say(p); } catch (e) {}
+  }, 700);
   try {
     await arrive(); message = ''; render(); findDoubles().catch(() => {}); check();
   } catch (e) {
@@ -720,6 +724,8 @@ async function arrive() {
     }
     if (!away) { render(); say(e.message); }
     setTimeout(connect, 3000);
+  } finally {
+    clearInterval(watch);
   }
 })();
 </script>
