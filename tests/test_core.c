@@ -392,6 +392,9 @@ static void test_wifi(const Config *cfg, Canvas *c) {
 /* The author is one person, said the way a reader would say it. */
 /* Sync: the screen follows what its server says, and after a change it starts afresh without writing. */
 static void test_sync(const Config *cfg, Canvas *c) {
+    char paired[1200];
+    snprintf(paired, sizeof paired, "%s/sync-paired", cfg->data_dir);
+    remove(paired);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);
@@ -400,7 +403,10 @@ static void test_sync(const Config *cfg, Canvas *c) {
     ui_sync_line(u, "code 123456"); ui_sync_line(u, "connected"); ui_draw(u, c);
     tap(u, c, 90, 640); OK(!ui_syncing(u) && !ui_quit(u));    /* nothing changed: back to Device */
     ui_draw(u, c);
-    tap(u, c, 100, 520);
+    tap(u, c, 100, 520);                                      /* paired now: no code until asked for */
+    ui_sync_line(u, "code 123456"); ui_sync_line(u, "address 10.0.0.2"); ui_draw(u, c);
+    OK(blank(c, 300, 410));
+    tap(u, c, 150, 272); ui_draw(u, c); OK(!blank(c, 300, 410));
     ui_sync_line(u, "changed"); ui_draw(u, c);
     char path[1200];
     snprintf(path, sizeof path, "%s/state.tsv", cfg->data_dir);

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE            /* memmem */
 #include <ctype.h>
+#include <unistd.h>
 /* Every screen of the reader. Coordinates are those of the approved mockup
    (536 x 724) and are scaled to the panel, 2x on the Kindle. */
 #include "ui.h"
@@ -22,7 +23,7 @@ typedef enum {
     A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
     A_UPDATE, A_RESTART,
     A_WIFI, A_LOOK, A_NETWORK, A_TYPE, A_ERASE, A_LAYER, A_JOIN,
-    A_SYNC, A_SYNC_DONE
+    A_SYNC, A_SYNC_DONE, A_SYNC_CODE
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -54,7 +55,7 @@ struct Ui {
     int work;                              /* 1: look round, 2: join */
     bool refused;
     char sync_code[8], sync_address[40];
-    bool sync_met, sync_over;
+    bool sync_met, sync_over, sync_paired;   /* paired: a computer has been in before, and needs no telling */
     bool stale;                            /* the computer changed the files: what we remember must not be written over them */
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
@@ -623,7 +624,13 @@ bool ui_syncing(const Ui *u) { return u->screen == S_SYNC || (u->screen == S_SLE
 Refresh ui_sync_line(Ui *u, const char *line) {
     if (!strncmp(line, "code ", 5)) snprintf(u->sync_code, sizeof u->sync_code, "%.6s", line + 5);
     else if (!strncmp(line, "address ", 8)) snprintf(u->sync_address, sizeof u->sync_address, "%.39s", line + 8);
-    else if (!strcmp(line, "connected")) u->sync_met = true;
+    else if (!strcmp(line, "connected")) {
+        u->sync_met = true;
+        char path[1200];                          /* remembered: next time the screen can be quiet */
+        snprintf(path, sizeof path, "%s/sync-paired", u->cfg.data_dir);
+        FILE *f = fopen(path, "w");
+        if (f) fclose(f);
+    }
     else if (!strcmp(line, "changed")) u->stale = true;
     else if (!strcmp(line, "closed")) u->sync_over = true;
     return u->screen == S_SYNC ? R_PAGE : R_NONE;
@@ -636,7 +643,12 @@ static void draw_sync(Ui *u) {
     const char *says = off ? "Wi-Fi is off." : u->sync_over ? "Closed. Come back to open it again."
         : u->sync_met ? "Your computer is here." : "Waiting for your computer.";
     T(u, 60, 154, 416, F_ITALIC, 22, 30, LEFT, 0, says);
-    if (!off && !u->sync_over && *u->sync_code) {
+    bool open = !off && !u->sync_over && !u->sync_met;
+    if (open && u->sync_paired) {
+        T(u, 60, 260, 416, F_ITALIC, 20, 26, LEFT, 0, "New computer? Show the code.");
+        btn(u, 40, 244, 456, 58, A_SYNC_CODE, 0);
+        if (!*u->sync_address && *u->sync_code) T(u, 60, 320, 416, F_ITALIC, 20, 26, LEFT, 0, "No network yet. Join one under Wi-Fi.");
+    } else if (open && *u->sync_code) {
         T(u, 60, 260, 416, F_ITALIC, 22, 30, LEFT, 0, "If it asks, the code is");
         T(u, 60, 300, 416, F_REGULAR, 58, 72, LEFT, .14f, u->sync_code);
         char at[64];
@@ -1587,7 +1599,13 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_SYNC:
         save(u);                                  /* the computer reads what is on disk */
         u->sync_code[0] = u->sync_address[0] = 0; u->sync_met = u->sync_over = false;
+        {
+            char path[1200];
+            snprintf(path, sizeof path, "%s/sync-paired", u->cfg.data_dir);
+            u->sync_paired = !access(path, F_OK);
+        }
         return go(u, S_SYNC);
+    case A_SYNC_CODE: u->sync_paired = false; return R_PAGE;
     case A_SYNC_DONE:
         if (u->stale) { u->restart = u->quit = true; return R_NONE; }   /* start again, and see what it brought */
         return go(u, S_DEVICE);
