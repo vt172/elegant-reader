@@ -364,14 +364,14 @@ static void test_library_device(const Config *cfg, Canvas *c) {
 
 static char asked[128];
 static int nets(Network *out, int max) {
-    return wifi_parse("2\n{essid=\"Home, sweet\", key_mgmt=\"WPA-PSK\", known=\"no\", signal=4}\n{essid=Cafe, key_mgmt=NONE}\n{essid=\"\"}", out, max);
+    return wifi_parse("Hash Index: 0\n\tbssid = \"00:00:00:00:00:00\"\n\tessid = \"Home, sweet\"\n\tsecured = \"yes\"\n\tknown = \"no\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"WPA2 PSK\"\n\nHash Index: 1\n\tbssid = \"00:00:00:00:00:01\"\n\tessid = \"Cafe\"\n\tsecured = \"no\"\n\tknown = \"no\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"NONE\"\n\nHash Index: 2\n\tbssid = \"00:00:00:00:00:02\"\n\tessid = \"\"\n\tsecured = \"yes\"\n\tknown = \"no\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"WPA2 PSK\"\n\nHash Index: 3\n\tbssid = \"00:00:00:00:00:03\"\n\tessid = \"Cafe\"\n\tsecured = \"no\"\n\tknown = \"yes\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"NONE\"\n\n", out, max);
 }
 static int join_net(const char *ssid, const char *pass) { snprintf(asked, sizeof asked, "%s|%s", ssid, pass); return 0; }
 static void test_wifi(const Config *cfg, Canvas *c) {
     Network n[4];
     OK(nets(n, 4) == 2);
     OK(!strcmp(n[0].ssid, "Home, sweet") && n[0].secured && !n[0].known);
-    OK(!strcmp(n[1].ssid, "Cafe") && !n[1].secured);
+    OK(!strcmp(n[1].ssid, "Cafe") && !n[1].secured && n[1].known);
     Ui *u = ui_new(cfg);
     ui_draw(u, c);
     tap(u, c, 268, 30); tap(u, c, 440, 30);

@@ -75,5 +75,6 @@ The name is part of `VERSION`.
 | 0.54.1 | Borges | The Update button can write over a file in use, and says which file failed |
 | 0.54.2 | Borges | The Mac app can update itself with no Kindle plugged in |
 | 0.55 | Calvino | Sync the app and the reader over Wi-Fi |
+| 0.55.1 | Calvino | Wi-Fi lists the networks around; the library shortcut cannot stop an update |
 
 Next: D.

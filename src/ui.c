@@ -1,3 +1,4 @@
+#define _GNU_SOURCE            /* memmem */
 #include <ctype.h>
 /* Every screen of the reader. Coordinates are those of the approved mockup
    (536 x 724) and are scaled to the panel, 2x on the Kindle. */
@@ -500,51 +501,41 @@ static void device_row(Ui *u, float y, const char *name, const char *stands, Act
 #define TRACK_X 70           /* the brightness line */
 #define TRACK_W 396
 #define TRACK_Y 262
-/* One "name = value" from a block of the Kindle's answer, quoted or not. */
-static bool field(const char *from, const char *to, const char *name, char *out, size_t max) {
-    size_t n = strlen(name), k = 0;
-    for (const char *p = from; p + n < to; p++) {
-        if (strncmp(p, name, n) || (p > from && (isalnum((unsigned char)p[-1]) || p[-1] == '_')) || isalnum((unsigned char)p[n]) || p[n] == '_') continue;
-        p += n;
-        while (p < to && *p != '=' && *p != ':') p++;
-        if (p < to) p++;
-        while (p < to && *p == ' ') p++;
-        bool quoted = p < to && *p == '"';
-        for (p += quoted; p < to && k + 1 < max; p++) {
-            if (quoted && *p == '\\' && p + 1 < to) p++;
-            else if (quoted ? *p == '"' : *p == ',' || *p == '\n' || *p == '}') break;
-            out[k++] = *p;
-        }
-        while (!quoted && k && out[k - 1] == ' ') k--;
-        out[k] = 0;
-        return true;
-    }
-    out[0] = 0;
-    return false;
+/* The Kindle answers in blocks headed "Hash Index: n", one "name = value" to a line.
+   A name seen twice (two bands) is listed once. */
+static int wifi_add(Network *out, int n, int max, const Network *w) {
+    if (!w->ssid[0]) return n;
+    int i = 0;
+    while (i < n && strcmp(out[i].ssid, w->ssid)) i++;
+    if (i < n) out[i].known |= w->known;
+    else if (n < max) out[n++] = *w;
+    return n;
 }
-/* Blocks in braces, each with an essid. A name seen twice (two bands) is listed once. */
 int wifi_parse(const char *text, Network *out, int max) {
     int n = 0;
-    for (const char *open = strchr(text, '{'); open && n < max; open = strchr(open + 1, '{')) {
-        const char *end = open + 1;
-        for (bool quoted = false; *end && (quoted || (*end != '}' && *end != '{')); end++) {
-            if (*end == '\\' && end[1]) end++;
-            else if (*end == '"') quoted = !quoted;
-        }
-        Network w = {0};
-        char v[64];
-        if (!field(open, end, "essid", w.ssid, sizeof w.ssid) || !w.ssid[0]) continue;
-        field(open, end, "key_mgmt", v, sizeof v);
-        w.secured = strstr(v, "WPA") || strstr(v, "WEP") || strstr(v, "PSK");
-        field(open, end, "secured", v, sizeof v);
-        if (!strcmp(v, "yes")) w.secured = true;
-        field(open, end, "known", v, sizeof v);
-        w.known = !strcmp(v, "yes");
-        int i = 0;
-        while (i < n && strcmp(out[i].ssid, w.ssid)) i++;
-        if (i == n) out[n++] = w;
+    Network w = {0};
+    for (const char *p = text; *p; ) {
+        size_t len = strcspn(p, "\n");
+        const char *end = p + len, *s = p;
+        p = *end ? end + 1 : end;
+        while (s < end && isspace((unsigned char)*s)) s++;
+        while (end > s && isspace((unsigned char)end[-1])) end--;
+        if (end - s >= 11 && !strncmp(s, "Hash Index:", 11)) { n = wifi_add(out, n, max, &w); memset(&w, 0, sizeof w); continue; }
+        const char *eq = memchr(s, '=', (size_t)(end - s));
+        if (!eq) continue;
+        const char *k = eq, *v = eq + 1;
+        while (k > s && k[-1] == ' ') k--;
+        while (v < end && *v == ' ') v++;
+        if (end - v >= 2 && *v == '"' && end[-1] == '"') { v++; end--; }   /* a name may hold quotes of its own */
+        int kl = (int)(k - s), vl = (int)(end - v);
+#define IS(name) (kl == (int)strlen(name) && !strncmp(s, name, (size_t)kl))
+        if (IS("essid")) snprintf(w.ssid, sizeof w.ssid, "%.*s", vl, v);
+        else if (IS("known")) w.known = vl == 3 && !strncmp(v, "yes", 3);
+        else if (IS("secured") && vl == 3 && !strncmp(v, "yes", 3)) w.secured = true;
+        else if (IS("key_mgmt") && (memmem(v, (size_t)vl, "WPA", 3) || memmem(v, (size_t)vl, "WEP", 3))) w.secured = true;
+#undef IS
     }
-    return n;
+    return wifi_add(out, n, max, &w);
 }
 bool ui_busy(const Ui *u) { return u->work != 0; }
 Refresh ui_work(Ui *u) {

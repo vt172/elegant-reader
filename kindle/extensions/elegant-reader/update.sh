@@ -73,7 +73,11 @@ grep -v '/VERSION$' "$STAGE/changed" >"$STAGE/order"
 grep '/VERSION$' "$STAGE/changed" >>"$STAGE/order"
 while read -r path; do
     mkdir -p "$ROOT/$(dirname "$path")"
-    put "$STAGE/$path" "$ROOT/$path" || { rm -f "$APP/trial"; fail "Could not write ${path##*/}."; }
+    put "$STAGE/$path" "$ROOT/$path" && continue
+    # the library's shortcut only carries the reader's name: not worth stopping for
+    [ "$path" = documents/elegant-reader.sh ] && { cat "$STAGE/$path" >"$ROOT/$path"; continue; } 2>>"$LOG"
+    rm -f "$APP/trial"
+    fail "Could not write ${path##*/}."
 done <"$STAGE/order"
 rm -rf "$STAGE"
 echo "$version is ready."

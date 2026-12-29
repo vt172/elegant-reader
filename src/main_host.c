@@ -7,7 +7,7 @@
 static int wifi = 1, airplane, light = 12;
 static char here[64];
 static int networks(Network *out, int max) {
-    int n = wifi_parse("{essid=\"Home\", key_mgmt=\"WPA-PSK\", known=\"no\"}\n{essid=\"The Neighbours\", key_mgmt=\"WPA-PSK\"}\n{essid=\"Cafe\", key_mgmt=\"NONE\"}", out, max);
+    int n = wifi_parse("Hash Index: 0\n\tbssid = \"00:00:00:00:00:00\"\n\tessid = \"Home\"\n\tsecured = \"yes\"\n\tknown = \"no\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"WPA2 PSK\"\n\nHash Index: 1\n\tbssid = \"00:00:00:00:00:01\"\n\tessid = \"The Neighbours\"\n\tsecured = \"yes\"\n\tknown = \"no\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"WPA2 PSK\"\n\nHash Index: 2\n\tbssid = \"00:00:00:00:00:02\"\n\tessid = \"Cafe\"\n\tsecured = \"no\"\n\tknown = \"no\"\n\tnetid = (-1)\n\tsignal = (3)\n\tkey_mgmt = \"NONE\"\n\n", out, max);
     for (int i = 0; i < n; i++) out[i].current = !strcmp(out[i].ssid, here);
     return n;
 }

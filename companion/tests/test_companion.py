@@ -566,6 +566,14 @@ class TestKindleUpdater(unittest.TestCase):
         self.assertIn("busy", self.read(f"{root}/elegant-reader/update-log.txt"))
         self.assertFalse(os.path.exists(f"{root}/{self.APP}/trial"))
 
+    def test_a_refused_library_shortcut_does_not_stop_the_update(self):
+        root = self.kindle()
+        release = self.release({f"{self.APP}/elegant-reader": b"new", "documents/elegant-reader.sh": b"# Name: new"})
+        done = self.run_it(root, release, self.stubborn('[ "${d##*/}" = elegant-reader.sh ]'))
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader"), "new")
+        self.assertEqual(self.read(f"{root}/{self.APP}/VERSION"), "2.0 New\n")
+
     def test_a_damaged_or_straying_release_changes_nothing(self):
         damaged = self.release({f"{self.APP}/elegant-reader": b"new"})
         with open(f"{damaged}/{self.APP}/elegant-reader", "wb") as f:

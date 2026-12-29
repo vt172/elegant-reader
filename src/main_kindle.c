@@ -47,7 +47,7 @@ static void run(const char *const argv[], const char *in, char *out, size_t max)
     if (pipe(from)) { close(to[0]); close(to[1]); return; }
     pid_t pid = fork();
     if (!pid) {
-        dup2(to[0], 0); dup2(from[1], 1);
+        dup2(to[0], 0); dup2(from[1], 1); dup2(from[1], 2);       /* its complaints go to the log too */
         close(to[0]); close(to[1]); close(from[0]); close(from[1]);
         execvp(argv[0], (char *const *)argv);
         _exit(127);
@@ -80,11 +80,9 @@ static int networks(Network *found, int max) {
     for (int i = 0; i < 40; i++) { usleep(250000); if (i > 3 && wifi_says("scanState", "idle")) break; }
     run((const char *const[]){"lipc-hash-prop", "-n", "com.lab126.wifid", "scanList", NULL}, NULL, out, sizeof out);
     int n = wifi_parse(out, found, max);
-    FILE *f = net_log ? fopen(net_log, "w") : NULL;
-    if (f) { fprintf(f, "%d networks read from:\n%s\n", n, out); fclose(f); }
     if (wifi_says("cmState", "CONNECTED")) {
         Network here[1];
-        run((const char *const[]){"lipc-hash-prop", "-n", "com.lab126.wifid", "currentEssid", NULL}, NULL, now, sizeof now);
+        run((const char *const[]){"lipc-hash-prop", "-n", "com.lab126.wifid", "currentEssid", NULL}, "{index = (0)}\n", now, sizeof now);  /* it must be asked which */
         if (wifi_parse(now, here, 1)) {
             int i = 0;
             while (i < n && strcmp(found[i].ssid, here[0].ssid)) i++;
@@ -95,6 +93,13 @@ static int networks(Network *found, int max) {
             found[0] = w;                    /* the one we are on comes first */
         }
     }
+    FILE *f = net_log ? fopen(net_log, "w") : NULL;       /* what was said, should the list look wrong */
+    if (f) {
+        char state[200];
+        run((const char *const[]){"lipc-get-prop", "com.lab126.wifid", "cmState", NULL}, NULL, state, sizeof state);
+        fprintf(f, "%d networks\ncmState: %s\nscanList:\n%s\ncurrentEssid:\n%s\n", n, state, out, now);
+        fclose(f);
+    }
     return n;
 }
 static void quoted(const char *in, char *out, size_t max) {
@@ -102,13 +107,23 @@ static void quoted(const char *in, char *out, size_t max) {
     for (; *in && n + 3 < max; in++) { if (*in == '"' || *in == '\\') out[n++] = '\\'; out[n++] = *in; }
     out[n] = 0;
 }
+/* The Kindle wants the key made from the password, not the password, which also stays off the command line. */
+static void wifi_key(const char *ssid, const char *password, char *out, size_t max) {
+    char in[80], all[600];
+    snprintf(in, sizeof in, "%s\n", password);
+    run((const char *const[]){"wpa_passphrase", ssid, NULL}, in, all, sizeof all);
+    char *psk = strstr(all, "\tpsk=");
+    if (psk && strcspn(psk + 5, "\r\n") == 64) snprintf(out, max, "%.64s", psk + 5);
+    else snprintf(out, max, "%s", password);
+}
 /* password: NULL for a network the Kindle already knows, "" for an open one. */
 static int join(const char *ssid, const char *password) {
     if (password) {
-        char s[140], p[140], profile[400];
-        quoted(ssid, s, sizeof s); quoted(password, p, sizeof p);
-        if (*password) snprintf(profile, sizeof profile, "{index=\"0\", essid=\"%s\", smethod=\"wpa2\", secured=\"yes\", psk=\"%s\"}\n", s, p);
-        else snprintf(profile, sizeof profile, "{index=\"0\", essid=\"%s\", smethod=\"open\", secured=\"no\"}\n", s);
+        char s[140], p[140], key[80] = "", profile[400];
+        if (*password) wifi_key(ssid, password, key, sizeof key);
+        quoted(ssid, s, sizeof s); quoted(key, p, sizeof p);
+        if (*password) snprintf(profile, sizeof profile, "{essid=\"%s\", smethod=\"wpa2\", secured=\"yes\", psk=\"%s\"}\n", s, p);
+        else snprintf(profile, sizeof profile, "{essid=\"%s\", smethod=\"open\", secured=\"no\"}\n", s);
         run((const char *const[]){"lipc-hash-prop", "com.lab126.wifid", "createProfile", NULL}, profile, NULL, 0);
     }
     run((const char *const[]){"lipc-set-prop", "com.lab126.wifid", "cmConnect", ssid, NULL}, NULL, NULL, 0);
