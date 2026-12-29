@@ -20,4 +20,14 @@ lipc-set-prop com.lab126.pillow disableEnablePillow disable 2>/dev/null
 sleep 1
 killall -STOP awesome 2>/dev/null
 
-"$APP/elegant-reader" "$APP/assets" "$DATA" "$BOOKS" >"$DATA/log.txt" 2>&1
+while :; do
+    "$APP/elegant-reader" "$APP/assets" "$DATA" "$BOOKS" >"$DATA/log.txt" 2>&1
+    code=$?
+    [ $code -eq 75 ] && continue                 # it has just updated itself: start the new one
+    if [ -f "$APP/trial" ] && [ -f "$APP/elegant-reader.old" ]; then     # the new one never showed a page
+        mv -f "$APP/elegant-reader.old" "$APP/elegant-reader"
+        rm -f "$APP/trial" "$APP/VERSION"
+        continue
+    fi
+    break
+done

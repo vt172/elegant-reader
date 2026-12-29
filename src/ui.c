@@ -12,12 +12,13 @@
 #define SOFT 0x77
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
 
-typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL } Screen;
+typedef enum { S_HOME, S_ALL, S_SEARCH, S_FOUND, S_READ, S_MENU, S_CONTENTS, S_DEVICE, S_DICT, S_PASSAGES, S_SLEEP, S_SECTION, S_PICK, S_CHOOSE, S_FAREWELL, S_UPDATE } Screen;
 typedef enum { V_RECENT, V_AUTHOR, V_TITLE, V_SECTION } View;
 typedef enum {
     A_NONE, A_HOME, A_ALL, A_VIEW, A_SEARCH, A_KEY, A_DELETE, A_GO, A_OPEN, A_CLOSE, A_MENU_HIDE,
     A_CONTENTS, A_DEVICE, A_CHAPTER, A_BACK, A_MORE, A_AIRPLANE, A_DARK, A_PAGE_NEXT, A_RESUME,
-    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH
+    A_SEARCH_BOOK, A_PASSAGE, A_SECTION, A_SECTIONS, A_FOCUS, A_UNPICK, A_AUTHOR, A_BAR_HIDE, A_CHOOSE, A_TAKE, A_FIND, A_FINISH,
+    A_UPDATE, A_RESTART
 } Action;
 typedef struct { float x, y, w, h; Action a; int arg; } Button;
 typedef struct { char *title; char *line; } Row;
@@ -40,6 +41,9 @@ struct Ui {
     bool finished;                         /* which goodbye: read to the end, or let go */
     Screen under;                          /* where the device page was opened from */
     char query[64];
+    char update_lines[6][128];
+    int nupdate, updating;                 /* updating: 1 wanted, 2 running, 3 nothing changed, 4 installed */
+    bool restart;
     char version[48];                      /* "0.9 Ishiguro", from the VERSION file beside the assets */
     bool in_book;                          /* the search is for words in the open book */
     Hits hits;
@@ -488,6 +492,27 @@ static void toggle_row(Ui *u, float y, const char *name, int on, Action a) {
 #define TRACK_X 130          /* the brightness line */
 #define TRACK_W 276
 #define TRACK_Y 275
+bool ui_update_wanted(Ui *u) {
+    if (u->updating != 1) return false;
+    u->updating = 2;
+    return true;
+}
+void ui_update_line(Ui *u, const char *line) {
+    if (u->nupdate == 6) { memmove(u->update_lines, u->update_lines[1], sizeof u->update_lines[0] * 5); u->nupdate--; }
+    snprintf(u->update_lines[u->nupdate++], 128, "%s", line);
+}
+void ui_update_done(Ui *u, bool installed) { u->updating = installed ? 4 : 3; }
+bool ui_restart(const Ui *u) { return u->restart; }
+static void draw_update(Ui *u) {
+    T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Update");
+    for (int i = 0; i < u->nupdate; i++)
+        T(u, 60, 200 + i * 44, 416, F_ITALIC, 24, 34, LEFT, 0, fit(u, F_ITALIC, 24, 0, u->update_lines[i], 416));
+    if (u->updating < 3) return;                     /* nothing to press while it works */
+    bool new = u->updating == 4;
+    float w = T(u, 60, 620, 416, F_REGULAR, 30, 0, LEFT, 0, new ? "Restart" : "Done");
+    box(u, 60, 660, w, 2, INK);
+    btn(u, 40, 600, 220, 80, new ? A_RESTART : A_DEVICE, 1);
+}
 static void draw_device(Ui *u) {
     Device *d = &u->cfg.dev;
     if (u->under == S_READ) edges(u, fraction(u));
@@ -503,6 +528,8 @@ static void draw_device(Ui *u) {
     T(u, 416, 260, 60, F_ITALIC, 22, 30, RIGHT, 0, "bright");
     toggle_row(u, 378, "Dark mode", u->dark, A_DARK);
     toggle_row(u, 450, "Airplane mode", d->airplane(), A_AIRPLANE);
+    T(u, 60, 522, 416, F_REGULAR, 24, 44, LEFT, 0, "Update");
+    btn(u, 40, 514, 456, 60, A_UPDATE, 0);
     int battery = d->battery();
     if (battery >= 0) {
         char pct[40];
@@ -1302,6 +1329,7 @@ void ui_draw(Ui *u, Canvas *c) {
     case S_CONTENTS: draw_contents(u); break;
     case S_DEVICE: draw_device(u); break;
     case S_DICT: draw_dict(u); break;
+    case S_UPDATE: draw_update(u); break;
     case S_SLEEP: draw_sleep(u); break;
     }
     if (u->bar) draw_bar(u);
@@ -1382,7 +1410,11 @@ static Refresh act(Ui *u, Action a, int arg) {
     case A_CLOSE: u->quit = true; return R_NONE;
     case A_MENU_HIDE: u->page_shown = time(NULL); return go(u, S_READ);
     case A_CONTENTS: u->contents_page = u->lay_chapter / PER_CONTENTS; return go(u, S_CONTENTS);
-    case A_DEVICE: u->under = u->screen == S_MENU ? S_READ : u->screen; return go(u, S_DEVICE);
+    case A_DEVICE:
+        if (!arg) u->under = u->screen == S_MENU ? S_READ : u->screen;     /* arg: back from updating */
+        return go(u, S_DEVICE);
+    case A_UPDATE: u->nupdate = 0; u->updating = 1; return go(u, S_UPDATE);
+    case A_RESTART: u->restart = u->quit = true; return R_NONE;
     case A_BAR_HIDE: return R_PAGE;
     case A_CHAPTER:
         load_layout(u, arg); u->page = 0; u->chapter_seconds = 0; u->page_shown = time(NULL);

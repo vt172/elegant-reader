@@ -70,5 +70,6 @@ The name is part of `VERSION`.
 | 0.52 | Zola | Sections can be dragged into a new order in the app |
 | 0.52.1 | Zola | The recent view is close set, like the title list |
 | 0.52.2 | Zola | Every title in a list is one size, wrapping if long; the app centres each focus line with its details |
+| 0.53 | Austen | Device can fetch new versions over Wi-Fi |
 
-Next: the alphabet is done; start again at A.
+Next: B.

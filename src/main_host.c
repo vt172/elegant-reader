@@ -45,6 +45,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(cmd, "wake")) ev.type = E_WAKE;
         else { fprintf(stderr, "unknown command %s\n", cmd); return 2; }
         ui_event(u, ev);
+        if (ui_update_wanted(u)) {                /* the simulator only pretends */
+            ui_update_line(u, "Looking for a newer version.");
+            ui_update_line(u, "Fetching the next one.");
+            ui_update_line(u, "It is ready.");
+            ui_update_done(u, true);
+        }
         ui_draw(u, &c);             /* hit areas follow what is on screen */
     }
     ui_free(u);

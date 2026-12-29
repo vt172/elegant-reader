@@ -116,6 +116,31 @@ static bool present(Ui *u, Canvas *c, Refresh r) {
     return rc >= 0;
 }
 
+/* The updater is a script beside the reader; each thing it says is shown as it says it. */
+static void update(Ui *u, Canvas *c, const Config *cfg) {
+    char cmd[1400], line[200];
+    present(u, c, R_PAGE);
+    if (get_air()) {
+        ui_update_line(u, "Airplane mode is on.");
+        ui_update_done(u, false);
+        present(u, c, R_PAGE);
+        return;
+    }
+    if (!get_wifi()) { set_wifi(1); sleep(8); }                     /* time to join a known network */
+    prop_set("com.lab126.powerd", "preventScreenSaver", 1);
+    snprintf(cmd, sizeof cmd, "sh '%s/../update.sh' /mnt/us 2>/dev/null", cfg->asset_dir);
+    FILE *f = popen(cmd, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        ui_update_line(u, line);
+        present(u, c, R_PAGE);
+    }
+    int status = f ? pclose(f) : -1;
+    if (!f) ui_update_line(u, "It could not start.");
+    prop_set("com.lab126.powerd", "preventScreenSaver", 0);
+    ui_update_done(u, status == 0);
+    present(u, c, R_PAGE);
+}
 int main(int argc, char **argv) {
     if (argc != 4) { fprintf(stderr, "usage: %s ASSETS DATA BOOKS\n", argv[0]); return 2; }
     signal(SIGTERM, on_signal);
@@ -137,6 +162,9 @@ int main(int argc, char **argv) {
     if (!u) return 1;
     /* leave at once if nothing can be drawn, rather than sit on a blank screen */
     if (!present(u, &c, R_FULL)) return 1;
+    char trial[1100];                        /* a page is up: this version is good */
+    snprintf(trial, sizeof trial, "%s/../trial", argv[1]);
+    unlink(trial);
 
     Touch touch = open_touch();
     if (touch.fd < 0) { fprintf(stderr, "no touch screen found\n"); return 1; }
@@ -199,11 +227,13 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        if (r != R_NONE) present(u, &c, r);
+        if (ui_update_wanted(u)) update(u, &c, &cfg);
+        else if (r != R_NONE) present(u, &c, r);
     }
     ioctl(touch.fd, EVIOCGRAB, 0);
     if (power) { if (system("killall lipc-wait-event >/dev/null 2>&1")) {} pclose(power); }
+    int code = ui_restart(u) ? 75 : 0;
     ui_free(u);
     fbink_close(fbfd);
-    return 0;
+    return code;
 }

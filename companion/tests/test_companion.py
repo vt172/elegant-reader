@@ -1,3 +1,4 @@
+import subprocess
 import hashlib, io, json, os, shutil, sys, tempfile, threading, unittest, urllib.request, urllib.error, zipfile
 
 TMP = tempfile.mkdtemp()
@@ -427,6 +428,60 @@ class Mtp(Folder):
     def device(self):
         os.environ["FAKE_KINDLE"] = self.k
         return er_mtp.MtpDevice()
+
+
+class TestKindleUpdater(unittest.TestCase):
+    """kindle/extensions/elegant-reader/update.sh, against a release on disk."""
+    APP = "extensions/elegant-reader"
+
+    def release(self, files, version="2.0 New"):
+        top = tempfile.mkdtemp(dir=TMP)
+        files = {f"{self.APP}/VERSION": version.encode() + b"\n", **files}
+        for path, data in files.items():
+            os.makedirs(os.path.dirname(f"{top}/{path}"), exist_ok=True)
+            with open(f"{top}/{path}", "wb") as f:
+                f.write(data)
+        with open(f"{top}/manifest.json", "w") as f:
+            json.dump({"version": version, "notes": "x", "files": {p: hashlib.sha256(d).hexdigest() for p, d in files.items()},
+                       "app": {"a.py": "0" * 64}}, f, indent=1)
+        return top
+
+    def run_it(self, root, release):
+        script = os.path.join(os.path.dirname(__file__), "../../kindle/extensions/elegant-reader/update.sh")
+        return subprocess.run(["sh", script, root], env={**os.environ, "BASE": f"file://{release}"},
+                              capture_output=True, text=True)
+
+    def kindle(self):
+        root = tempfile.mkdtemp(dir=TMP)
+        os.makedirs(f"{root}/{self.APP}")
+        for name, data in (("VERSION", "1.0 Old\n"), ("elegant-reader", "old")):
+            with open(f"{root}/{self.APP}/{name}", "w") as f:
+                f.write(data)
+        return root
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def test_installs_keeps_the_old_one_and_then_has_nothing_to_do(self):
+        root, release = self.kindle(), self.release({f"{self.APP}/elegant-reader": b"new"})
+        done = self.run_it(root, release)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader"), "new")
+        self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader.old"), "old")
+        self.assertTrue(os.path.exists(f"{root}/{self.APP}/trial"))
+        self.assertEqual(self.run_it(root, release).returncode, 2)
+
+    def test_a_damaged_or_straying_release_changes_nothing(self):
+        damaged = self.release({f"{self.APP}/elegant-reader": b"new"})
+        with open(f"{damaged}/{self.APP}/elegant-reader", "wb") as f:
+            f.write(b"torn")
+        straying = self.release({f"{self.APP}/elegant-reader": b"new", "system/oops": b"x"})
+        for release in (damaged, straying, "/nowhere"):
+            root = self.kindle()
+            self.assertEqual(self.run_it(root, release).returncode, 1)
+            self.assertEqual(self.read(f"{root}/{self.APP}/elegant-reader"), "old")
+            self.assertEqual(self.read(f"{root}/{self.APP}/VERSION"), "1.0 Old\n")
 
 
 if __name__ == "__main__":

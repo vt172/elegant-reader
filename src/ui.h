@@ -15,6 +15,10 @@ typedef struct Ui Ui;
 Ui *ui_new(const Config *cfg);
 Refresh ui_event(Ui *u, Event e);
 void ui_draw(Ui *u, Canvas *c);
+bool ui_update_wanted(Ui *u);                                /* true once: run the updater now */
+void ui_update_line(Ui *u, const char *line);                /* what it says */
+void ui_update_done(Ui *u, bool installed);
+bool ui_restart(const Ui *u);                                /* quitting to start the new version */
 bool ui_quit(const Ui *u);
 bool ui_dark(const Ui *u);
 void ui_free(Ui *u);                                         /* saves state */
