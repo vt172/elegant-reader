@@ -85,5 +85,6 @@ The name is part of `VERSION`.
 | 0.57.1 | Eliot | The app stays usable while it sends or compares; the battery is in figures |
 | 0.58 | Faulkner | One header and footer on every page; Contents shows parts and chapters, without side lines |
 | 0.58.1 | Faulkner | Contents lays every part open |
+| 0.58.2 | Faulkner | Contents marks your place in the right margin |
 
 Next: G.

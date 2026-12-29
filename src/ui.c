@@ -505,6 +505,7 @@ static const char *entry_name(Ui *u, int i, char *num, size_t nn, char *label, s
     return name;
 }
 #define CONTENTS_TOP 74
+#define LEAF 492                 /* your place is marked in the margin, past the page number */
 #define CONTENTS_END 640
 /* A book with parts sets what stands outside them as large as their headings. */
 static float entry_height(Ui *u, const TocRow *e, bool follows_chapter) {
@@ -566,8 +567,8 @@ static void draw_contents(Ui *u) {
                                    : e->chapter == u->lay_chapter;
             Face f = here ? F_ITALIC : F_REGULAR;
             if (label[0]) { T(u, 60, y, 370, F_ITALIC, 17, 22, LEFT, 0, label); y += 20; }
-            float w = T(u, 60, y, 370, f, 30, 40, LEFT, 0, fit(u, f, 30, 0, name, 360));
-            if (here) T(u, 60 + w + 8, y, 30, F_REGULAR, 20, 40, LEFT, 0, "\xE2\x9D\xA6");
+            T(u, 60, y, 370, f, 30, 40, LEFT, 0, fit(u, f, 30, 0, name, 360));
+            if (here) T(u, LEAF, y + 6, 30, F_REGULAR, 20, 30, LEFT, 0, "\xE2\x9D\xA6");
             page_number(u, e->chapter, y + 6, f);
             btn(u, 40, top, 456, h, A_CHAPTER, e->chapter);
         } else {
@@ -584,8 +585,8 @@ static void draw_contents(Ui *u) {
                 T(u, x, at, room + 20, f, 23, 28, LEFT, 0, line);
                 at += 28; name += cut + 1;
             }
-            float w = T(u, x, at, room, f, 23, 32, LEFT, 0, fit(u, f, 23, 0, name, room));
-            if (here) T(u, x + w + 8, at, 30, F_REGULAR, 19, 32, LEFT, 0, "\xE2\x9D\xA6");
+            T(u, x, at, room, f, 23, 32, LEFT, 0, fit(u, f, 23, 0, name, room));
+            if (here) T(u, LEAF, y + 2, 30, F_REGULAR, 19, 30, LEFT, 0, "\xE2\x9D\xA6");
             page_number(u, e->chapter, y + 2, f);
             btn(u, 40, top - 4, 456, h, A_CHAPTER, e->chapter);
         }
