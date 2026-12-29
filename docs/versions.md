@@ -67,5 +67,6 @@ The name is part of `VERSION`.
 | 0.50 | Xenophon | Long titles wrap; book lists are title and author on one margin, with no rules or status; one author name; the top menu no longer clips the page |
 | 0.51 | Yeats | All books is set on long rules again, with larger titles and names, a close-set title list and no reading status |
 | 0.51.1 | Yeats | The pages for an author and a section are close set on long rules, like the title list |
+| 0.52 | Zola | Sections can be dragged into a new order in the app |
 
-Next: Z.
+Next: the alphabet is done; start again at A.

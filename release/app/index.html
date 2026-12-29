@@ -30,6 +30,8 @@ main,footer>div{width:1080px;max-width:100%;margin:0 auto}
 .book .where{font-style:italic;font-size:17px;color:var(--soft);text-align:right}
 .sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 40px;align-items:start}
 .sections .row,.sections .row:last-of-type{border-bottom:0}
+.sections .row[draggable=true]{cursor:grab}
+.sections .row.held{opacity:.3}
 .notice{font-style:italic;color:var(--soft);font-size:19px;padding:0 0 10px}
 .group{margin-bottom:22px}
 .row{border-top:1px solid var(--ink);padding:16px 0 18px}
@@ -408,10 +410,25 @@ function newSection() {
 function sectionsPage() {
   if (inside !== null && kindle.sections[inside]) return sectionPage(kindle.sections[inside]);
   inside = null;
-  const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i),
+  let held = null;                  // the one being dragged; the others make way as it passes
+  const rows = kindle.sections.map((s, i) => el('div', {className: 'row', tabIndex: 0, onclick: () => enter(i), draggable: !busy,
+    ondragstart: e => { held = e.currentTarget; held.classList.add('held'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.name); },
+    ondragover: e => {
+      if (!held) return;                       // files from the desk are the window's business
+      e.preventDefault();
+      const over = e.currentTarget, all = [...over.parentNode.children];
+      if (over !== held) over[all.indexOf(held) < all.indexOf(over) ? 'after' : 'before'](held);
+    },
+    ondrop: e => { if (held) e.preventDefault(); },
+    ondragend: () => {
+      const order = [...held.parentNode.children].map(n => kindle.sections[+n.dataset.i]);
+      held.classList.remove('held'); held = null;
+      if (order.some((x, at) => x !== kindle.sections[at])) { kindle.sections = order; changed(); }
+    },
     onkeydown: e => { if (e.key === 'Enter') enter(i); }},
     el('div', {className: 'caps', textContent: s.name || 'unnamed'}),
     el('div', {className: 'under says', textContent: s.line})));
+  rows.forEach((row, i) => { row.dataset.i = i; });
   return [el('div', {className: 'sections'}, ...rows), rows.length ? null : el('div', {className: 'empty', textContent: 'No sections yet. File a book under one.'}),
     button('new section', newSection, 'text')];
 }
