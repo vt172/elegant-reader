@@ -124,6 +124,11 @@ static void test_giant_chapter(void) {
     layout_free(&l);
     epub_free(b);
 }
+static void test_start(void) {
+    Book *b = epub_open(book("../parts.epub"), false);
+    OK(b && b->start == 0);                                   /* the first beginning, not a later one */
+    epub_free(b);
+}
 static void test_notes(void) {
     Book *b = epub_open(book("../noted.epub"), false);
     OK(b && b->chapters.n >= 1);
@@ -621,6 +626,7 @@ int main(int argc, char **argv) {
     test_hyphenation();
     test_layout();
     test_giant_chapter();
+    test_start();
     test_notes();
     test_library();
     test_dictionary();

@@ -737,10 +737,13 @@ Book *epub_open(const char *path, bool metadata_only) {
     for (int i = 0; i < files.n; i++) free(files.d[i]);
     free(refs.d); free(files.d); free(cover);
     /* no guide: look for the usual first chapter */
-    for (int i = 0; !b->start && i < b->chapters.n; i++) {
+    for (int i = 0; i < b->chapters.n; i++) {
         const char *t = b->chapters.d[i].title;
-        if (!strncasecmp(t, "introduction", 12) || !strncasecmp(t, "prologue", 8) || !strncasecmp(t, "chapter 1", 9)
-            || !strncmp(t, "1. ", 3)) b->start = i;
+        if (!strncasecmp(t, "introduction", 12) || !strncasecmp(t, "prologue", 8) || !strncmp(t, "1. ", 3)
+            || (!strncasecmp(t, "chapter 1", 9) && !isdigit((unsigned char)t[9]))) {
+            b->start = i;
+            break;                                            /* the first such, even if it is chapter 0 */
+        }
     }
     free(start);
 out:

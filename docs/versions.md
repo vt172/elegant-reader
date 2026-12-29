@@ -95,5 +95,6 @@ The name is part of `VERSION`.
 | 0.59.1 | Gogol | Cancel while a long book opens |
 | 0.59.2 | Gogol | Very large books: huge chapters in pieces, memory checked before opening |
 | 0.59.3 | Gogol | Pictures fitted to the screen on sending; a tap on top leaves the Device page |
+| 0.59.4 | Gogol | Opens at a book's first beginning; a GPL licence |
 
 Next: H.

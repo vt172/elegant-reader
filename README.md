@@ -55,8 +55,11 @@ Ubuntu 24.04:
     make web       # dist-web/elegant-reader-simulator.html
 
 ## Licences
+Elegant Reader is free software under the GPL, version 3 or later (`LICENSE`).
+
 The Kindle program links [FBInk](https://github.com/NiLuJe/FBInk) (GPL-3.0-or-later), so
 a distributed build falls under the GPL. EB Garamond is under the OFL
 (`assets/fonts/OFL.txt`). FreeType (FTL) and HarfBuzz (MIT) are linked in. The
 dictionary is GCIDE (GPL), and hyphenation patterns come from `hyphen-en-us`.
+`stb_image` (public domain) and zlib are used too.
 Packages include the dictionary; the repository does not.
