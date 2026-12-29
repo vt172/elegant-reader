@@ -68,5 +68,6 @@ The name is part of `VERSION`.
 | 0.51 | Yeats | All books is set on long rules again, with larger titles and names, a close-set title list and no reading status |
 | 0.51.1 | Yeats | The pages for an author and a section are close set on long rules, like the title list |
 | 0.52 | Zola | Sections can be dragged into a new order in the app |
+| 0.52.1 | Zola | The recent view is close set, like the title list |
 
 Next: the alphabet is done; start again at A.

@@ -876,32 +876,14 @@ static int balanced(Ui *u, const char *title, float size, float max, char out[][
     }
     return k;
 }
-/* All books keeps four equal places between long rules, so the page has one beat whatever is
+/* Writers and sections keep four equal places between long rules, so the page has one beat whatever is
    on it. Three sizes only: the heading, the titles, and everything that is about them. Each
    place holds its lines in its middle, close to one another and well clear of the rules. */
 #define PLACE_Y 172
 #define PLACE_H 123
-#define TITLE 30
 #define ABOUT 22
 #define GROUP_TITLE 28
-/* A title in one line or two, never cut while a smaller size would hold it. */
-static int set_title(Ui *u, const char *title, char lines[3][200], float *size) {
-    for (*size = TITLE;; *size -= 2) {
-        int k = balanced(u, title, *size, 430, lines, 3);
-        if (*size <= 24) return balanced(u, title, *size, 430, lines, 2);
-        if (k <= 2) return k;
-    }
-}
-static void one_book(Ui *u, float y, LBook *b) {
-    char lines[3][200];
-    float size;
-    int k = set_title(u, lib_shown(b->title), lines, &size);
-    float lh = size + 5, top = y + (PLACE_H - k * lh - 30) / 2;
-    for (int l = 0; l < k; l++) T(u, 48, top + l * lh, 440, F_REGULAR, size, lh, CENTER, 0, lines[l]);
-    T(u, 48, top + k * lh + 2, 440, F_ITALIC, ABOUT, 28, CENTER, 0, fit(u, F_ITALIC, ABOUT, 0, b->by, 430));
-    btn(u, 48, y + 4, 440, PLACE_H - 8, A_OPEN, book_index(u, b));
-}
-/* By title the list is a catalogue: nine to the page, close set. */
+/* A list of books, by title or by when you read them, is a catalogue: nine to the page, close set. */
 static void title_row(Ui *u, float y, LBook *b, bool author) {
     char caps[256];
     upper(caps, sizeof caps, lib_shown(b->title));
@@ -966,13 +948,12 @@ static void draw_all(Ui *u) {
         T(u, 0, 330, 536, F_ITALIC, 24, 0, CENTER, 0, "No sections yet.");
         T(u, 0, 370, 536, F_REGULAR, 20, 0, CENTER, 0, "Write them on your computer, in sections.txt.");
     }
-    int per = u->view == V_TITLE ? 9 : 4, pages = clamp_page(&u->view_page, (m + per - 1) / per);
+    int per = books ? 9 : 4, pages = clamp_page(&u->view_page, (m + per - 1) / per);
     for (int i = u->view_page * per, r = 0; i < m && r < per; i++, r++) {
-        float y = PLACE_Y + r * (u->view == V_TITLE ? 54 : PLACE_H);
-        if (u->view == V_TITLE) { title_row(u, y, v[i], true); continue; }
+        float y = PLACE_Y + r * (books ? 54 : PLACE_H);
+        if (books) { title_row(u, y, v[i], true); continue; }
         box(u, 48, y, 440, 1, INK);
-        if (books) one_book(u, y, v[i]);
-        else if (authors) one_group(u, y, v[first[i]]->by, group_line(u, v[first[i]]), &v[first[i]], count[i],
+        if (authors) one_group(u, y, v[first[i]]->by, group_line(u, v[first[i]]), &v[first[i]], count[i],
                                     A_AUTHOR, book_index(u, v[first[i]]));
         else {
             Section *sec = &u->lib.sections.d[i];
