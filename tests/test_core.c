@@ -404,6 +404,8 @@ static void test_library_device(const Config *cfg, Canvas *c) {
     ui_free(u);
 }
 
+static int asked_to_stop;
+static bool stop_now(void) { asked_to_stop++; return true; }
 static void test_long_book_and_cancel(Config *cfg, Canvas *c) {
     cfg->big_book = 1;
     Ui *u = ui_new(cfg);
@@ -416,6 +418,15 @@ static void test_long_book_and_cancel(Config *cfg, Canvas *c) {
     ui_update_done(u, false); ui_draw(u, c);
     OK(!ui_restart(u));
     ui_free(u);
+    cfg->stop = stop_now;                                     /* cancel a long book on its way */
+    u = ui_new(cfg);
+    ui_draw(u, c);
+    tap(u, c, 200, 672); tap(u, c, 268, 200);
+    OK(ui_busy(u)); ui_work(u); ui_draw(u, c);
+    OK(asked_to_stop == 1);
+    tap(u, c, 268, 200); OK(ui_busy(u));                      /* still on the list, to pick again */
+    ui_free(u);
+    cfg->stop = NULL;
     cfg->big_book = 0;
 }
 
@@ -518,7 +529,7 @@ static void test_main_author(void) {
 
 static void test_ui(const char *assets) {
     Canvas c = {1072, 1448, xrealloc(NULL, 1072 * 1448)};
-    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0};
+    Config cfg = {assets, data, "/nonexistent", {gw, sw, ga, sa, gl, sl, gb, gc, nets, join_net}, c.w, c.h, 0, 0};
     char path[600];
     snprintf(path, sizeof path, "%s/state.tsv", data); remove(path);
     Ui *u = ui_new(&cfg);

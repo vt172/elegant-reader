@@ -31,7 +31,7 @@ static void shot(Ui *u, Canvas *c, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc != 4) { fprintf(stderr, "usage: %s ASSETS DATA BOOKS\n", argv[0]); return 2; }
-    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging, networks, join}, 1072, 1448, 0};
+    Config cfg = {argv[1], argv[2], argv[3], {get_wifi, set_wifi, get_air, set_air, get_light, set_light, get_battery, get_charging, networks, join}, 1072, 1448, 0, 0};
     Ui *u = ui_new(&cfg);
     if (!u) return 1;
     Canvas c = {cfg.w, cfg.h, xrealloc(NULL, (size_t)cfg.w * cfg.h)};

@@ -14,7 +14,8 @@ typedef struct {                                             /* the device */
     int (*join)(const char *ssid, const char *password);     /* NULL password: already known. 1 if it connected; slow */
 } Device;
 typedef struct { const char *asset_dir, *data_dir, *books_dir; Device dev; int w, h;
-                 long big_book;        /* 0: the usual measure of a long book */ } Config;
+                 long big_book;        /* 0: the usual measure of a long book */
+                 bool (*stop)(void);   /* "Cancel" touched while a long book opens; may be NULL */ } Config;
 typedef struct Ui Ui;
 Ui *ui_new(const Config *cfg);
 Refresh ui_event(Ui *u, Event e);

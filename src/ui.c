@@ -52,6 +52,7 @@ struct Ui {
     char update_lines[6][128];
     bool cancel, installing;               /* asked to stop; too late to */
     int opening;                           /* a long book on its way */
+    bool loading;
     int nupdate, updating;                 /* updating: 1 wanted, 2 running, 3 nothing changed, 4 installed */
     bool restart;
     Network nets[12];
@@ -313,6 +314,11 @@ static bool open_book(Ui *u, int index) {
         u->book = bk; u->cur = index; u->lay_chapter = -1;
         u->chapter_pages.n = 0;
         for (int i = 0; i < bk->chapters.n; i++) {
+            if (u->work == 0 && u->loading && u->cfg.stop && u->cfg.stop()) {    /* thought better of it */
+                epub_free(u->book); layout_free(&u->lay);
+                u->book = NULL; u->cur = -1; u->lay_chapter = -1; u->chapter_pages.n = 0;
+                return false;
+            }
             load_layout(u, i);
             PUSH(u->chapter_pages, u->lay.pages.n);
         }
@@ -794,7 +800,7 @@ Refresh ui_work(Ui *u) {
     int job = u->work;
     u->work = 0;
     if (!job) return R_NONE;
-    if (job == 3) { open_book(u, u->opening); return R_FULL; }   /* if it will not open, the page returns */
+    if (job == 3) { u->loading = true; open_book(u, u->opening); u->loading = false; return R_FULL; }   /* if it will not open, the page returns */
     if (job == 2) {
         u->refused = !d->join || !d->join(u->nets[u->net].ssid, u->nets[u->net].known ? NULL : u->pass);
         memset(u->pass, 0, sizeof u->pass);
@@ -948,6 +954,7 @@ static void draw_opening(Ui *u) {
     for (int i = 0; i < k; i++)
         T(u, 60, 310 - k * 20 + i * 40, 416, F_REGULAR, 30, 40, CENTER, 0, fit(u, F_REGULAR, 30, 0, lines[i], 416));
     T(u, 60, 318 + k * 20, 416, F_ITALIC, 22, 30, CENTER, 0, "A long one. Give it a moment.");
+    if (u->cfg.stop) deed(u, "Cancel", A_NONE, 0);
 }
 static void draw_update(Ui *u) {
     T(u, 60, 96, 416, F_REGULAR, 40, 50, LEFT, 0, "Update");
