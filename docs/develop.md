@@ -47,3 +47,6 @@ The simulator reads commands, one a line: `tap X Y`, `hold X Y [X2 Y2]`, `swipe 
 It refuses if GitHub has moved on or the number does not rise, runs both sets of checks and fills
 `release/`. Then commit and push: the Mac app and the Kindle update from what is on `main`.
 Names are authors, in alphabetical order (`versions.md`).
+
+GitHub runs `make test` and `make test-companion` on every push (`.github/workflows/checks.yml`). It
+reports a failure but does not stop a device from updating, so wait for it to pass before a release reaches `main`.
