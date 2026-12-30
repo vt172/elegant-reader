@@ -107,5 +107,6 @@ The name is part of `VERSION`.
 | 0.60.9 | Hugo | The app without its title; a missing Kindle is mentioned only on its own page |
 | 0.60.10 | Hugo | The folder sends new books by itself; a clearer Kindle page |
 | 0.60.11 | Hugo | The folder and the Kindle share their books both ways; removals are asked about |
+| 0.60.12 | Hugo | The Sync screen waits 30 minutes for your computer before closing, not 10 |
 
 Next: I.

@@ -340,7 +340,7 @@ static void sync_start(const Config *cfg, bool always) {
         close(out[0]); close(out[1]);
         char bin[1200];
         snprintf(bin, sizeof bin, "%s/../wifi-sync", cfg->asset_dir);
-        execl(bin, bin, "/mnt/us", SYNC_PORT, always ? "2000000000" : "600", (char *)NULL);
+        execl(bin, bin, "/mnt/us", SYNC_PORT, always ? "2000000000" : "1800", (char *)NULL);
         printf("closed\n");
         fflush(stdout);
         _exit(127);
