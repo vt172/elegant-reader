@@ -746,6 +746,10 @@ class Companion:
             target = os.path.join(self.home_of_app, name)
             shutil.copyfile(os.path.join(fresh, name), target + ".new")
             os.replace(target + ".new", target)
+        bundle = os.path.dirname(os.path.dirname(self.home_of_app))
+        if bundle.endswith(".app"):           # or the Mac goes on showing the old icon
+            with contextlib.suppress(OSError):
+                os.utime(bundle)
         self.restart = True
         return {}
 
@@ -767,7 +771,8 @@ class Companion:
                 raise DeviceError(f"The update tries to write to {path}. Nothing was changed.")
         backup = os.path.join(HOME, "backup")
         changed = []
-        for path, data in files.items():
+        # the version last, as the Kindle's own updater has it: a half-done update must still look old
+        for path, data in sorted(files.items(), key=lambda f: posixpath.basename(f[0]) == "VERSION"):
             local = os.path.join(self.tmp, "new")
             old = os.path.join(self.tmp, "old")
             had = self.device.read(path, old)

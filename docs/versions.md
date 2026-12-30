@@ -102,5 +102,6 @@ The name is part of `VERSION`.
 | 0.60.4 | Hugo | Opens at a book's first beginning; a GPL licence |
 | 0.60.5 | Hugo | The interface code split into clear parts; nothing changes on screen |
 | 0.60.6 | Hugo | An orange icon for the Mac app |
+| 0.60.7 | Hugo | The icon takes the orange of Books; a half-done cable update still looks old |
 
 Next: I.

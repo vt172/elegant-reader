@@ -97,6 +97,22 @@ class Folder(unittest.TestCase):
         self.app.rollback()
         self.assertEqual(self.get("extensions/elegant-reader/elegant-reader"), b"v1")
 
+    def test_a_half_done_update_still_looks_old(self):
+        self.app.update_zip(self.zip_of({"extensions/elegant-reader/elegant-reader": b"v1",
+                                         "extensions/elegant-reader/VERSION": b"0.1\n"}))
+        write = self.app.device.write
+
+        def cut(local, path):
+            if path.endswith("/elegant-reader"):
+                raise er_mtp.DeviceError("The cable came out.")
+            write(local, path)
+        self.app.device.write = cut
+        with self.assertRaises(er_mtp.DeviceError):
+            self.app.update_zip(self.zip_of({"extensions/elegant-reader/VERSION": b"0.2\n",
+                                             "extensions/elegant-reader/elegant-reader": b"v2"}))
+        self.app.device.write = write
+        self.assertEqual(self.app.state()["installed"], "0.1")
+
     def test_update_cannot_write_elsewhere(self):
         for bad in ("documents/old.epub", "extensions/elegant-reader/../../x", "system/x"):
             with self.assertRaises(er_mtp.DeviceError):
