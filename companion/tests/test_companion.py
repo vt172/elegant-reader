@@ -294,6 +294,18 @@ class Sync(unittest.TestCase):
         with open(os.path.join(self.shelf, name), "wb") as f:
             f.write(epub(title, "A"))
 
+    def test_sending_unasked_keeps_removals_waiting(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.source("new.epub", "New")
+        self.app.set_folder(self.shelf)
+        self.app.send({"add": [b["token"] for b in self.app.sync()["add"]], "auto": True})
+        self.source("other.epub", "Other")
+        os.remove(os.path.join(self.shelf, "new.epub"))
+        plan = self.app.sync()
+        self.app.send({"add": [b["token"] for b in plan["add"]], "remove": [], "auto": True})
+        self.assertEqual(self.app.sync()["remove"], ["documents/new.epub"])     # still asked about
+        self.assertTrue(os.path.exists(f"{self.k}/documents/new.epub"))
+
     def test_folder_stays_in_step(self):
         self.shelf = tempfile.mkdtemp(dir=TMP)
         self.source("new.epub", "New")

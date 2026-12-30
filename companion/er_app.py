@@ -444,9 +444,10 @@ class Companion:
             for token in plan.get("add", []):
                 if token in self.from_folder:
                     sync["files"][self.staged[token][1]] = self.from_folder.pop(token)
-            for name in self.gone.values():      # removed, or kept by choice: either way, stop asking
-                sync["files"].pop(name, None)
-            self.gone = {}
+            if not plan.get("auto"):             # sent unasked, it settles nothing about removals
+                for name in self.gone.values():      # removed, or kept by choice: either way, stop asking
+                    sync["files"].pop(name, None)
+                self.gone = {}
             self._save("sync.json", sync)
         self.device.makedirs(DATA)
         if "sections" in plan:

@@ -25,9 +25,10 @@ lines follow the new names; the reader (0.8 or later) rereads the books listed i
 
 ## A folder to keep in step
 
-Choose a folder on the Mac and press *Sync now*. Books the Kindle lacks, and books whose file in
-the folder changed, are listed to be added. A removal is listed only for a book that was in the
-folder and no longer is. Nothing changes until *Send to Kindle*; "keep" drops a removal for good.
+Choose a folder on the Mac. While the app is open and the Kindle is there, it looks in the folder
+about once a minute and sends what is new or changed, unasked. A removal is never sent unasked: a
+book that was in the folder and no longer is waits for *Send to Kindle*; "keep" drops the removal
+for good. Nothing is sent by itself while you have changes of your own waiting.
 
 ## As a Mac app
 

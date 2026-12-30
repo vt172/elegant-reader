@@ -56,6 +56,7 @@ input.caps{color:var(--ink)}
 input.line{font-style:italic;font-size:19px;color:var(--soft)}
 .text{margin-top:18px;font-style:italic;display:inline-block}
 .empty{font-style:italic;color:var(--soft);padding:60px 0}
+.whole{white-space:nowrap}
 .prose{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:40px 0;font-size:28px;line-height:1.8}
 .link{border-bottom:1px solid var(--ink);line-height:1.2}
 .more p{margin-top:12px;font-size:19px;color:var(--soft)}
@@ -498,14 +499,24 @@ function focusActions(picks) {             // for the foot of the page, when boo
 /* ---- the Kindle, in sentences ---- */
 const SIZES = [[18, 'the smallest'], [20, 'small'], [22, 'medium'], [25, 'large'], [28, 'the largest']];
 const named = version => version.replace(/^([\d.]+) (.+)$/, '$1, “$2”');
-function sentence(...parts) { return el('div', {}, ...parts); }
+/* A stop or a comma stays with the word before it, even when that word is a link: never alone on a line. */
+function sentence(...parts) {
+  const out = [];
+  for (let p of parts) {
+    const stop = typeof p === 'string' && out.length && typeof out.at(-1) !== 'string' && p.match(/^[.,:;]+/);
+    if (stop) { out.push(el('span', {className: 'whole'}, out.pop(), stop[0])); p = p.slice(stop[0].length); }
+    out.push(p);
+  }
+  return el('div', {}, ...out);
+}
 function kindlePage() {
   if (viewingTitles && proposals.length) return reviewPage();
   const folder = kindle.folder ? kindle.folder.split('/').filter(Boolean).pop() : '';
   const size = (SIZES.find(s => s[0] === kindle.size) || [0, 'size ' + kindle.size])[1];
   const lines = [];
-  lines.push(folder ? sentence('Your books follow the folder ', link(folder, chooseFolder), ', ', link('sync now', sync), '.')
-    : sentence('Your books follow ', link('no folder', chooseFolder), ' yet.'));
+  if (folder) lines.push(sentence('New books in the folder ', link(folder, chooseFolder), ' go to your Kindle by themselves.'),
+    folderTrouble ? sentence(folderTrouble) : null);
+  else lines.push(sentence('To fill your Kindle from a folder, ', link('choose one', chooseFolder), '.'));
   lines.push(open && open.what === 'size'
     ? sentence(...SIZES.flatMap(([n, name]) => [button(name.replace('the ', ''), () => { open = null; kindle.size = n; changed(); }, n === kindle.size ? 'link' : ''), ' ']))
     : sentence('They are set in ', link(size, () => { open = {what: 'size'}; render(); }), ' type.'));
@@ -530,7 +541,7 @@ function kindlePage() {
   if (signin) extra.append(el('p', {textContent: 'Your repository is private. Paste a GitHub token that can read it:'}),
     el('p', {}, el('input', {id: 'token', type: 'password', autocomplete: 'off', placeholder: 'token, then Return',
       onkeydown: e => { if (e.key === 'Enter') saveToken(e.target.value); }})));
-  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines), extra)];
+  return [el('div', {className: 'narrow'}, el('div', {className: 'prose'}, ...lines.filter(Boolean)), extra)];
 }
 function reviewPage() {
   const close = () => { viewingTitles = false; render(); };
@@ -613,17 +624,37 @@ async function filesIn(entry) {
 const chooseFolder = () => working('Choose a folder in the window that opened…', async () => {
   kindle.folder = (await api('/api/folder/choose', {})).folder;
   message = '';
-});
-const sync = () => meanwhile('Comparing the folder with the Kindle…', async () => {
-  const out = await api('/api/sync', {});
-  const names = new Set(out.add.map(b => b.file));
-  staged = staged.filter(b => !names.has(b.file)).concat(out.add);
-  for (const path of out.remove) removed.add(path);
-  const any = out.add.length + out.remove.length;
-  if (any) { dirty = true; tab = 'books'; leaf = 0; }
-  message = (any ? out.add.length + ' to add, ' + out.remove.length + ' to remove.' : 'The Kindle already matches the folder.')
-    + (out.skipped.length ? ' ' + out.skipped.join(' ') : '');
-});
+}).then(keepInStep);
+/* The folder is kept in step by itself: what is new goes at once. A book cannot be had back once
+   removed, so that waits for “send”. Nothing moves while you have changes of your own waiting. */
+let folderTrouble = '';
+async function keepInStep() {
+  if (!kindle || !kindle.folder || away || busy || dirty || document.hidden || chosen.size || viewingTitles || open) return;
+  let out;
+  busy = free = true;                                 // look without disturbing the page
+  try { out = await api('/api/sync', {}); folderTrouble = ''; }
+  catch (e) { folderTrouble = /folder/i.test(e.message) ? e.message : ''; return repaint(); }
+  finally { busy = free = false; if (later.length) addFiles(later.splice(0)); }
+  const fresh = out.remove.filter(path => !removed.has(path));
+  for (const path of fresh) removed.add(path);
+  if (fresh.length) { dirty = true; render(); }
+  if (out.skipped.length) say(out.skipped.join(' '));
+  if (!out.add.length) return;
+  const name = kindle.folder.split('/').filter(Boolean).pop(), going = out.add;
+  staged = staged.concat(going);
+  await meanwhile('Sending new books from ' + name + '…', async () => {
+    let state;
+    try { state = await api('/api/send', {add: going.map(b => b.token), remove: [], auto: true}); }
+    catch (e) { dirty = true; throw e; }              // still there to send by hand
+    staged = staged.filter(b => !going.includes(b));
+    if (edited) Object.assign(state, {sections: kindle.sections, authors: kindle.authors, size: kindle.size});
+    if (focusEdited) state.focus = kindle.focus;
+    kindle = state; dirty = pending();
+    message = count(going.length, 'new book') + ' sent from ' + name + '.' + (out.skipped.length ? ' ' + out.skipped.join(' ') : '');
+    setTimeout(findDoubles); setTimeout(check);
+  });
+}
+setInterval(() => keepInStep().catch(() => {}), 60000);
 function applyTitles() {
   const picked = proposals.filter(p => p.use);
   if (dirty) return say('Send your changes first.');
@@ -723,7 +754,7 @@ $('send').onclick = () => meanwhile(kindle.wifi ? 'Sending. Leave Sync open…' 
   setTimeout(check);
 });
 /* The Kindle can change the focus list too: coming back to the window reads it again. */
-window.addEventListener('focus', () => { if (kindle && !away && !dirty && !busy && !chosen.size && !viewingTitles) load().then(render, () => {}); });
+window.addEventListener('focus', () => { if (kindle && !away && !dirty && !busy && !chosen.size && !viewingTitles) load().then(render, () => {}).then(keepInStep); });
 /* The Kindle can be read while it is plugged in: follow along. */
 async function follow() {
   if (!kindle || away || busy || document.hidden) return;
@@ -756,7 +787,7 @@ async function arrive() {
     try { const p = (await api('/api/progress')).progress; if (p && !busy && !p.startsWith('Looking')) say(p); } catch (e) {}
   }, 700);
   try {
-    await arrive(); message = absent = ''; render(); findDoubles().catch(() => {}); check();
+    await arrive(); message = absent = ''; render(); findDoubles().catch(() => {}); await keepInStep().catch(() => {}); check();
   } catch (e) {
     if (!kindle) {
       const last = await api('/api/shelf').catch(() => ({}));

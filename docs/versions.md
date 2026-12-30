@@ -105,5 +105,6 @@ The name is part of `VERSION`.
 | 0.60.7 | Hugo | The icon takes the orange of Books; a half-done cable update still looks old |
 | 0.60.8 | Hugo | A printer's fleuron for the Mac app's icon |
 | 0.60.9 | Hugo | The app without its title; a missing Kindle is mentioned only on its own page |
+| 0.60.10 | Hugo | The folder sends new books by itself; a clearer Kindle page |
 
 Next: I.
