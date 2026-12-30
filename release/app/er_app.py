@@ -178,6 +178,17 @@ def safe_name(name):
     return (stem[:120] or "book") + ext.lower()
 
 
+def _folder_names(sync):
+    """What the folder calls the book at a Kindle path: the same, unless the file was renamed."""
+    back = {kindle: folder for folder, kindle in sync.get("alias", {}).items()}
+    return lambda path: back.get(safe_name(path), safe_name(path))
+
+
+def _copies(folder, name):
+    return [os.path.join(top, n) for top, _, names in os.walk(folder) for n in names
+            if n.lower().endswith(".epub") and not n.startswith(".") and safe_name(n) == name]
+
+
 class Companion:
     def __init__(self, device):
         self.device = device
@@ -189,7 +200,8 @@ class Companion:
         self.meta = {}                 # token -> (title, author) of a staged book
         self.progress = ""             # what a long job is doing, for the page to show
         self.from_folder = {}          # token -> fingerprint of a book staged by a sync
-        self.gone = {}                 # Kindle path -> name, books a sync proposed to remove
+        self.gone = {}                 # Kindle path -> name, books taken out of the folder
+        self.lost = set()              # books still in the folder that have left the Kindle
         self.seen = time.monotonic()   # when a page last spoke to us
         self.home_of_app = HERE        # where an app update is written
         self.restart = False           # set once the app has updated itself
@@ -432,22 +444,29 @@ class Companion:
                 cache[f"documents/{name}:{size}"] = list(self.meta[token])
         finally:
             self._save("books.json", cache)
+        sync = self._load("sync.json")
         for path in plan.get("remove", []):
             if path in have:               # only books we listed can be deleted
                 self.device.remove(path)
-        sync = self._load("sync.json")
         if sync:
-            for path in plan.get("remove", []):      # taken off on purpose: the folder must not put it back
-                name = safe_name(path)
-                if name in sync["files"]:
-                    sync.setdefault("skip", {})[name] = sync["files"][name]
+            named = _folder_names(sync)
+            for path in plan.get("remove", []):
+                name = named(path)
+                print_ = sync["files"].pop(name, None)
+                sync.get("alias", {}).pop(name, None)
+                if self.gone.pop(path, None):         # it had already left the folder
+                    continue
+                # taken off in the app: the folder's copy goes too, unless it has changed since
+                if plan.get("folder") and print_:
+                    self._delete_copies(sync, name, print_)
+                for source in _copies(sync["folder"], name):
+                    sync.setdefault("skip", {})[name] = fingerprint(source)     # what stays is not sent again
             for token in plan.get("add", []):
+                local, name = self.staged[token]
                 if token in self.from_folder:
-                    sync["files"][self.staged[token][1]] = self.from_folder.pop(token)
-            if not plan.get("auto"):             # sent unasked, it settles nothing about removals
-                for name in self.gone.values():      # removed, or kept by choice: either way, stop asking
-                    sync["files"].pop(name, None)
-                self.gone = {}
+                    sync["files"][name] = self.from_folder.pop(token)
+                else:                                # added by hand: the folder gets it too
+                    self._keep_copy(sync, local, name)
             self._save("sync.json", sync)
         self.device.makedirs(DATA)
         if "sections" in plan:
@@ -466,6 +485,60 @@ class Companion:
         return self.state()
 
     # ---- a folder kept in step ----
+    def _keep_copy(self, sync, local, name):
+        """A copy into the folder, never over a file that is already there."""
+        folder = sync["folder"]
+        if not os.path.isdir(folder) or _copies(folder, name):
+            return False
+        target = os.path.join(folder, name)
+        try:
+            shutil.copyfile(local, target + ".part")
+            print_ = fingerprint(target + ".part")
+            os.replace(target + ".part", target)
+        except (OSError, zipfile.BadZipFile) as e:
+            self.note(f"could not copy {name} into the folder: {e}")
+            with contextlib.suppress(OSError):
+                os.remove(target + ".part")
+            return False
+        sync["files"][name] = print_
+        return True
+
+    def _delete_copies(self, sync, name, print_=None):
+        for source in _copies(sync["folder"], name):
+            try:
+                if print_ is None or fingerprint(source) == print_:
+                    os.remove(source)
+            except (OSError, zipfile.BadZipFile) as e:
+                self.note(f"could not delete {source}: {e}")
+
+    def keep(self, paths):
+        """Books taken out of the folder, wanted after all: back they go."""
+        self._need_device()
+        sync = self._load("sync.json")
+        for path in paths:
+            name = self.gone.pop(path, None)
+            if not name:
+                continue
+            sync["files"].pop(name, None)
+            local = os.path.join(self.tmp, "home")
+            if self.device.read(path, local):
+                self._keep_copy(sync, local, name)
+        self._save("sync.json", sync)
+        return {}
+
+    def lost_books(self, names, action):
+        """Books that have left the Kindle: send them again, or delete them from the folder too."""
+        sync = self._load("sync.json")
+        for name in self.lost & set(names):
+            sync["files"].pop(name, None)            # unrecorded, the next sync sends it
+            sync.get("alias", {}).pop(name, None)
+            sync.get("skip", {}).pop(name, None)
+            if action == "delete":
+                self._delete_copies(sync, name)
+            self.lost.discard(name)
+        self._save("sync.json", sync)
+        return {}
+
     def set_folder(self, path):
         path = os.path.abspath(os.path.expanduser(path.strip()))
         if not os.path.isdir(path):
@@ -499,12 +572,16 @@ class Companion:
             for n in sorted(names):
                 if n.lower().endswith(".epub") and not n.startswith("."):
                     found.setdefault(safe_name(n), os.path.join(top, n))
-        if not found:
+        if not found and sync["files"]:           # a folder emptied all at once is more likely a mishap
             raise DeviceError("There are no EPUB books in that folder, so nothing was changed.")
+        named, have, sizes = _folder_names(sync), {}, {}
         with self._batch():
-            have = {safe_name(path): path for path, _ in self._books()}    # as sync names them
+            for path, e in self._books():
+                have[named(path)] = path                  # as the folder knows them
+                sizes[named(path)] = f"{path}:{e['size']}"
         files, seen, add, skipped = sync["files"], sync.get("seen", {}), [], []
-        now_seen = {}
+        alias, titles = sync.setdefault("alias", {}), self._load("books.json")
+        now_seen, self.lost = {}, set()
         if "seen" not in sync:                  # 0.10 recorded another kind of fingerprint: trust the names
             files = sync["files"] = dict.fromkeys(files)
         for i, (name, source) in enumerate(found.items()):
@@ -521,9 +598,27 @@ class Companion:
                 # makes the Kindle's copy differ, and it must not be overwritten for that.
                 if name not in have and sync.get("skip", {}).get(name) == print_:
                     continue
-                if name in have and files.get(name) in (None, print_):
-                    files[name] = print_
-                    continue
+                if name in have:
+                    if name not in files:
+                        on_kindle = titles.get(sizes[name])
+                        if on_kindle and on_kindle[0].casefold() != book_meta(source, name)[0].casefold():
+                            skipped.append(f"{name} is a different book on each side. Neither was touched.")
+                            continue
+                    if files.get(name) in (None, print_):
+                        files[name] = print_
+                        continue
+                elif name in files:
+                    if files[name] in (None, print_):     # unchanged here, but the Kindle has lost it
+                        self.lost.add(name)
+                        continue
+                else:
+                    old = next((o for o, p in files.items() if p == print_ and o not in found and o in have), None)
+                    if old:                               # renamed: the Kindle's file, and your place in it, stay
+                        alias[name] = safe_name(have[old])
+                        have[name] = have.pop(old)
+                        files[name] = files.pop(old)
+                        alias.pop(old, None)
+                        continue
                 token = secrets.token_hex(8)
                 book = self._stage_file(source, name, token)     # read where it is, not copied
                 self.from_folder[token] = print_
@@ -533,12 +628,27 @@ class Companion:
             except DeviceError as e:
                 skipped.append(str(e))
         sync["seen"] = now_seen
+        # what only the Kindle has comes home to the folder
+        only = [n for n in have if n not in found and n not in files]
+        copied = 0
+        for i, name in enumerate(only):
+            self.progress = f"Copying into the folder, {i + 1} of {len(only)}"
+            local = os.path.join(self.tmp, "home")
+            try:
+                if self.device.read(have[name], local):
+                    if self._keep_copy(sync, local, name):
+                        copied += 1
+                        found[name] = None            # there now: not one that has left the folder
+            except (OSError, DeviceError) as e:
+                skipped.append(str(e))
+                break
         self.progress = ""
         self.gone = {have[n]: n for n in files if n not in found and n in have}
         for name in [n for n in files if n not in found and n not in have]:
             del files[name]
+            alias.pop(name, None)
         self._save("sync.json", sync)
-        return {"add": add, "remove": sorted(self.gone), "skipped": skipped}
+        return {"add": add, "remove": sorted(self.gone), "lost": sorted(self.lost), "skipped": skipped, "copied": copied}
 
     # ---- titles and authors ----
     def lookup(self, path):
@@ -604,6 +714,7 @@ class Companion:
                 failed.append(f"{book['title']}: {e}")
                 continue
             done.append(path)
+            self._retitle_copy(path, title, author)
             self._renamed(path, os.path.getsize(new), title, author)
             if title != book["title"]:
                 titles[book["title"]] = title
@@ -613,6 +724,25 @@ class Companion:
         out = self.state()
         out.update(changed=len(done), failed=failed)
         return out
+
+    def _retitle_copy(self, path, title, author):
+        """The folder's copy takes the new name too, if it is still the book we recorded."""
+        sync = self._load("sync.json")
+        if not sync.get("folder"):
+            return
+        name = _folder_names(sync)(path)
+        for source in _copies(sync["folder"], name):
+            try:
+                if fingerprint(source) != sync["files"].get(name):
+                    continue
+                er_meta.rewrite_epub(source, source + ".part", title, author)
+                os.replace(source + ".part", source)
+                sync["files"][name] = fingerprint(source)
+            except (OSError, ValueError, KeyError, StopIteration, UnicodeError, zipfile.BadZipFile, ET.ParseError) as e:
+                self.note(f"the folder copy of {name} keeps its old name: {e}")
+                with contextlib.suppress(OSError):
+                    os.remove(source + ".part")
+        self._save("sync.json", sync)
 
     def _renamed(self, path, size, title, author):
         """A rewritten book can keep its size to the byte, so its size cannot tell us of the new
@@ -919,6 +1049,11 @@ def make_server(companion, key, port=0):
                         out = companion.set_folder(json.loads(body)["path"])
                     elif route == ("POST", "/api/folder/choose"):
                         out = companion.choose_folder()
+                    elif route == ("POST", "/api/keep"):
+                        out = companion.keep(json.loads(body)["paths"])
+                    elif route == ("POST", "/api/lost"):
+                        plan = json.loads(body)
+                        out = companion.lost_books(plan["names"], plan["action"])
                     elif route == ("POST", "/api/sync"):
                         out = companion.sync()
                     elif route == ("POST", "/api/retitle"):

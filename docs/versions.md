@@ -106,5 +106,6 @@ The name is part of `VERSION`.
 | 0.60.8 | Hugo | A printer's fleuron for the Mac app's icon |
 | 0.60.9 | Hugo | The app without its title; a missing Kindle is mentioned only on its own page |
 | 0.60.10 | Hugo | The folder sends new books by itself; a clearer Kindle page |
+| 0.60.11 | Hugo | The folder and the Kindle share their books both ways; removals are asked about |
 
 Next: I.

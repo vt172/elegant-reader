@@ -25,10 +25,21 @@ lines follow the new names; the reader (0.8 or later) rereads the books listed i
 
 ## A folder to keep in step
 
-Choose a folder on the Mac. While the app is open and the Kindle is there, it looks in the folder
-about once a minute and sends what is new or changed, unasked. A removal is never sent unasked: a
-book that was in the folder and no longer is waits for *Send to Kindle*; "keep" drops the removal
-for good. Nothing is sent by itself while you have changes of your own waiting.
+Choose a folder on the Mac: it and the Kindle hold the same books. The app keeps a record of what
+was in both, which is how it tells a new book from a removed one. While it is open and the Kindle is
+there, it compares the two about once a minute.
+
+Unasked: a new or changed book in the folder is sent; a book added in the app, or found only on the
+Kindle, is copied into the folder; a corrected title is written into both; a renamed file is noted
+(the Kindle's file keeps its name, and so your place in it).
+
+Always asked: a book taken out of the folder is listed for removal from the Kindle ("keep" puts it
+back in the folder); a book removed in the app is, after one confirmation, removed from the Kindle
+and permanently deleted from the folder; a book gone from the Kindle can be sent again or deleted
+from the folder.
+
+A missing or suddenly empty folder changes nothing. A different book under the same filename is
+never written over. If a book changed in the folder and was removed elsewhere, the folder wins.
 
 ## As a Mac app
 

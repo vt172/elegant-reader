@@ -306,6 +306,71 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.app.sync()["remove"], ["documents/new.epub"])     # still asked about
         self.assertTrue(os.path.exists(f"{self.k}/documents/new.epub"))
 
+    def test_the_folder_gets_what_the_kindle_has(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.app.set_folder(self.shelf)                              # empty, and nothing tracked yet
+        self.assertEqual(self.app.sync()["copied"], 1)               # old.epub comes home
+        self.assertTrue(os.path.exists(f"{self.shelf}/old.epub"))
+        added = self.app.stage("hand.epub", epub("Hand", "A"))
+        self.app.send({"add": [added["token"]]})
+        self.assertTrue(os.path.exists(f"{self.shelf}/hand.epub"))
+        plan = self.app.sync()
+        self.assertEqual((plan["add"], plan["remove"], plan["copied"]), ([], [], 0))
+        os.remove(f"{self.shelf}/hand.epub")                          # taken out: asked about, not copied back
+        plan = self.app.sync()
+        self.assertEqual((plan["remove"], plan["copied"]), (["documents/hand.epub"], 0))
+
+    def synced(self, *books):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        for name, title in books:
+            self.source(name, title)
+        self.app.set_folder(self.shelf)
+        self.app.send({"add": [b["token"] for b in self.app.sync()["add"]]})
+
+    def test_removed_in_the_app_leaves_the_folder_too(self):
+        self.synced(("gone.epub", "Gone"), ("edited.epub", "Edited"))
+        self.source("edited.epub", "Edited since")
+        self.app.send({"remove": ["documents/gone.epub", "documents/edited.epub"], "folder": True})
+        self.assertFalse(os.path.exists(f"{self.shelf}/gone.epub"))
+        self.assertTrue(os.path.exists(f"{self.shelf}/edited.epub"))          # changed since: the folder wins
+        self.assertNotIn("gone.epub", [b["file"] for b in self.app.sync()["add"]])
+
+    def test_gone_from_the_kindle_is_asked_about(self):
+        self.synced(("a.epub", "A"), ("b.epub", "B"))
+        for name in ("a.epub", "b.epub"):
+            os.remove(f"{self.k}/documents/{name}")
+        plan = self.app.sync()
+        self.assertEqual((plan["add"], plan["lost"]), ([], ["a.epub", "b.epub"]))
+        self.app.lost_books(["a.epub"], "send")
+        self.app.lost_books(["b.epub"], "delete")
+        self.assertFalse(os.path.exists(f"{self.shelf}/b.epub"))
+        self.assertEqual([x["file"] for x in self.app.sync()["add"]], ["a.epub"])
+
+    def test_a_renamed_file_is_the_same_book(self):
+        self.synced(("first.epub", "Same"))
+        os.rename(f"{self.shelf}/first.epub", f"{self.shelf}/second.epub")
+        for _ in range(2):
+            plan = self.app.sync()
+            self.assertEqual((plan["add"], plan["remove"], plan["copied"]), ([], [], 0))
+        self.assertTrue(os.path.exists(f"{self.k}/documents/first.epub"))
+        self.app.send({"remove": ["documents/first.epub"], "folder": True})
+        self.assertFalse(os.path.exists(f"{self.shelf}/second.epub"))
+
+    def test_a_different_book_of_the_same_name_is_left_alone(self):
+        self.shelf = tempfile.mkdtemp(dir=TMP)
+        self.source("old.epub", "Something else entirely")
+        self.app.set_folder(self.shelf)
+        self.app.state()
+        plan = self.app.sync()
+        self.assertEqual(plan["add"], [])
+        self.assertIn("different book", plan["skipped"][0])
+
+    def test_a_new_title_is_written_into_both(self):
+        self.synced(("t.epub", "Old title"))
+        self.app._retitle_copy("documents/t.epub", "New title", "A")
+        self.assertEqual(er_app.book_meta(f"{self.shelf}/t.epub", "t.epub")[0], "New title")
+        self.assertEqual(self.app.sync()["add"], [])
+
     def test_folder_stays_in_step(self):
         self.shelf = tempfile.mkdtemp(dir=TMP)
         self.source("new.epub", "New")
@@ -328,7 +393,7 @@ class Sync(unittest.TestCase):
         plan = self.app.sync()
         self.assertEqual(plan["remove"], ["documents/new.epub"])
         self.assertTrue(os.path.exists(f"{self.k}/documents/new.epub"))     # only proposed
-        self.app.send({"add": [], "remove": []})                            # "keep"
+        self.app.keep(plan["remove"])
         self.assertEqual(self.app.sync()["remove"], [])
 
     def test_a_big_folder_does_not_list_the_kindle_once_per_book(self):
@@ -366,6 +431,8 @@ class Sync(unittest.TestCase):
     def test_an_empty_or_missing_folder_removes_nothing(self):
         self.shelf = tempfile.mkdtemp(dir=TMP)
         self.app.set_folder(self.shelf)
+        self.assertEqual(self.app.sync()["copied"], 1)          # empty from the start: it is filled
+        os.remove(f"{self.shelf}/old.epub")                     # emptied all at once: nothing happens
         with self.assertRaises(er_mtp.DeviceError):
             self.app.sync()
         os.rmdir(self.shelf)

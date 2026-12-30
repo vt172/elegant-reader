@@ -1,9 +1,9 @@
 {
- "version": "0.60.10 Hugo",
- "notes": "The folder sends new books by itself; a clearer Kindle page",
+ "version": "0.60.11 Hugo",
+ "notes": "The folder and the Kindle share their books both ways; removals are asked about",
  "files": {
-  "documents/elegant-reader.sh": "626a2fd58cc02879e4d86392dfefa41589f40c0c860967428be34a71bf251164",
-  "extensions/elegant-reader/VERSION": "16b030e477e5d1da8fabfbdae35b307d25ced1ad7c9a60105237a4593d500daf",
+  "documents/elegant-reader.sh": "45b54166be0a96b5fd5fdb0cb45f94d6fb0bf369acd9c4c928b9a26bd3dd5fdb",
+  "extensions/elegant-reader/VERSION": "a7fa60745c2d19a5a2916b0cbb93471508ca188002ba07113d01177f61463722",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "16b030e477e5d1da8fabfbdae35b307d25ced1ad7c9a60105237a4593d500daf",
+  "VERSION": "a7fa60745c2d19a5a2916b0cbb93471508ca188002ba07113d01177f61463722",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
-  "er_app.py": "7c3b795d035657140e7fb41f8c8831a8dd2dddcd6891b688497b476136e45a34",
+  "er_app.py": "8355d9abd051ab2df0418185dfdf57f0c59e7734359d28c48183bbf2e3897ddf",
   "er_meta.py": "4275d6d97b6d4315a50e2dc376776af0415aec62271bfa6b3638bb419e8688ab",
   "er_mtp.py": "dab40be76ef4f0fd669692a38716b05cd9b0b83968bca6c1602748f7075b0439",
   "icon.icns": "8b643a9f0c0a2e9962e29d86205f8e6df0f5ab8a06e98d78d16a7b02b339f83a",
-  "index.html": "2d87fcc31fca16180124da54f103700e7513171b39924aefa9485a56c4154937"
+  "index.html": "4e964107fb293d8963ef39a9b36fac84b029ec10f404330f36c9f35f124b9992"
  }
 }

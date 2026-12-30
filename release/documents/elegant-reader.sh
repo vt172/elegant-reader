@@ -1,5 +1,5 @@
 #!/bin/sh
-# Name: Elegant Reader 0.60.10 Hugo
+# Name: Elegant Reader 0.60.11 Hugo
 # Author: vt172
 # A library entry that opens the reader without KUAL (needs sh_integration,
 # which the jailbreak's Universal Hotfix installs).

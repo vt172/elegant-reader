@@ -57,6 +57,7 @@ input.line{font-style:italic;font-size:19px;color:var(--soft)}
 .text{margin-top:18px;font-style:italic;display:inline-block}
 .empty{font-style:italic;color:var(--soft);padding:60px 0}
 .whole{white-space:nowrap}
+.choices{display:flex;justify-content:center;align-items:baseline;gap:48px;border-top:1px solid var(--ink)}
 .prose{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:40px 0;font-size:28px;line-height:1.8}
 .link{border-bottom:1px solid var(--ink);line-height:1.2}
 .more p{margin-top:12px;font-size:19px;color:var(--soft)}
@@ -254,6 +255,8 @@ function selectionBar() {
     }) : null,
     picks.some(b => removed.has(b.path) && !leaving.has(b.path)) ? button('keep', () => {
       for (const b of picks) removed.delete(b.path);
+      const back = picks.map(b => b.path).filter(path => folderGone.delete(path));
+      if (back.length) api('/api/keep', {paths: back}).catch(e => say(e.message));     // back into the folder
       chosen.clear(); dirty = pending(); render();
     }) : null,
     button('clear', letGo, 'quiet')];
@@ -269,6 +272,8 @@ document.addEventListener('keydown', e => {
 let looking = false;
 function findings() {                          // [sentence, what "have a look" does]
   const out = [], shut = lockedBooks().length, open_ = fn => () => { looking = false; fn(); render(); };
+  if (lost.length) out.push([count(lost.length, 'book') + (lost.length === 1 ? ' is' : ' are') + ' in your folder but gone from the Kindle.',
+    open_(() => { viewingLost = true; })]);
   if (shut) out.push([count(shut, 'book') + (shut === 1 ? ' is' : ' are') + ' copy-protected, so the reader cannot open '
     + (shut === 1 ? 'it.' : 'them.'), open_(() => { viewingLocked = true; })]);
   if (doubles.length) out.push([count(doubles.length, 'book') + (doubles.length === 1 ? ' seems' : ' seem') + ' to be here more than once.',
@@ -276,7 +281,21 @@ function findings() {                          // [sentence, what "have a look" 
   if (proposals.length) out.push([count(proposals.length, 'title') + ' could be better.', open_(() => { viewingTitles = true; })]);
   return out;
 }
+function lostPage() {
+  const answer = action => {
+    if (action === 'delete' && !confirm('Permanently delete ' + count(lost.length, 'book').toLowerCase() + ' from the folder ' + folderName() + '? This cannot be undone.')) return;
+    const names = lost;
+    lost = []; viewingLost = false; render();
+    api('/api/lost', {names, action}).then(keepInStep).catch(e => say(e.message));
+  };
+  return [el('div', {className: 'empty'}, 'In your folder, but no longer on your Kindle:'),
+    ...lost.map(name => el('div', {className: 'row'}, name.replace(/\.epub$/i, ''))),
+    el('div', {className: 'choices'}, button('send again', () => answer('send'), 'text'),
+      button('delete from the folder', () => answer('delete'), 'text'),
+      button('not now', () => { viewingLost = false; render(); }, 'quiet'))];
+}
 function booksPage() {
+  if (viewingLost && lost.length) return lostPage();
   const books = allBooks();
   const add = el('div', {className: 'adding'}, button('+ add books', () => $('add').click(), 'boxed'),
     el('i', {textContent: 'or drop them, or a whole folder, anywhere here'}));
@@ -514,7 +533,7 @@ function kindlePage() {
   const folder = kindle.folder ? kindle.folder.split('/').filter(Boolean).pop() : '';
   const size = (SIZES.find(s => s[0] === kindle.size) || [0, 'size ' + kindle.size])[1];
   const lines = [];
-  if (folder) lines.push(sentence('New books in the folder ', link(folder, chooseFolder), ' go to your Kindle by themselves.'),
+  if (folder) lines.push(sentence('Your Kindle and the folder ', link(folder, chooseFolder), ' share their books.'),
     folderTrouble ? sentence(folderTrouble) : null);
   else lines.push(sentence('To fill your Kindle from a folder, ', link('choose one', chooseFolder), '.'));
   lines.push(open && open.what === 'size'
@@ -627,20 +646,24 @@ const chooseFolder = () => working('Choose a folder in the window that opened…
 }).then(keepInStep);
 /* The folder is kept in step by itself: what is new goes at once. A book cannot be had back once
    removed, so that waits for “send”. Nothing moves while you have changes of your own waiting. */
-let folderTrouble = '';
+let folderTrouble = '', lost = [], viewingLost = false;
+const folderGone = new Set();           // to be removed because they left the folder
+const folderName = () => kindle.folder.split('/').filter(Boolean).pop();
 async function keepInStep() {
-  if (!kindle || !kindle.folder || away || busy || dirty || document.hidden || chosen.size || viewingTitles || open) return;
+  if (!kindle || !kindle.folder || away || busy || staged.length || edited || document.hidden || chosen.size || viewingTitles || viewingLost || open) return;
   let out;
   busy = free = true;                                 // look without disturbing the page
   try { out = await api('/api/sync', {}); folderTrouble = ''; }
   catch (e) { folderTrouble = /folder/i.test(e.message) ? e.message : ''; return repaint(); }
   finally { busy = free = false; if (later.length) addFiles(later.splice(0)); }
   const fresh = out.remove.filter(path => !removed.has(path));
-  for (const path of fresh) removed.add(path);
-  if (fresh.length) { dirty = true; render(); }
+  for (const path of fresh) { removed.add(path); folderGone.add(path); }
+  if (fresh.length) dirty = true;
+  if (fresh.length || out.lost.join() !== lost.join()) { lost = out.lost; render(); }
   if (out.skipped.length) say(out.skipped.join(' '));
+  if (out.copied) say(count(out.copied, 'book') + ' copied into your folder.');
   if (!out.add.length) return;
-  const name = kindle.folder.split('/').filter(Boolean).pop(), going = out.add;
+  const name = folderName(), going = out.add;
   staged = staged.concat(going);
   await meanwhile('Sending new books from ' + name + '…', async () => {
     let state;
@@ -730,14 +753,21 @@ for (const type of ['dragover', 'drop', 'dragleave']) window.addEventListener(ty
     Promise.all(entries.map(filesIn)).then(lists => addFiles(lists.flat()), () => say('That could not be read.'));
   }
 });
-$('send').onclick = () => meanwhile(kindle.wifi ? 'Sending. Leave Sync open…' : 'Sending. Leave the cable in…', async () => {
+$('send').onclick = () => {
+  // removing a book here removes its file from the folder too, and that is for good: say so first
+  const here = [...removed].filter(path => !folderGone.has(path));
+  if (kindle.folder && here.length && !confirm('Remove ' + count(here.length, 'book').toLowerCase() + ' from your Kindle and permanently delete '
+    + (here.length === 1 ? 'it' : 'them') + ' from the folder ' + folderName() + '? This cannot be undone.')) return;
+  sendAll();
+};
+const sendAll = () => meanwhile(kindle.wifi ? 'Sending. Leave Sync open…' : 'Sending. Leave the cable in…', async () => {
   const going = [...staged], outs = [...removed];
   const edits = () => JSON.stringify([kindle.sections, kindle.authors, kindle.size, kindle.focus]);
   const before = edits();
   leaving = new Set(outs);
   let fresh;
   try {
-    fresh = await api('/api/send', {add: going.map(s => s.token), remove: outs, sections: kindle.sections,
+    fresh = await api('/api/send', {add: going.map(s => s.token), remove: outs, folder: true, sections: kindle.sections,
       authors: kindle.authors, size: kindle.size, ...(focusEdited ? {focus: focused().map(b => b.title)} : {})});
   } finally { leaving = new Set(); }
   // only what went is settled; what you did meanwhile waits for the next send
@@ -747,7 +777,7 @@ $('send').onclick = () => meanwhile(kindle.wifi ? 'Sending. Leave Sync open…' 
   const still = new Set(staged.map(s => s.token));
   for (const s of going) if (!still.has(s.token)) removed.add('documents/' + s.file);      // taken back too late: take it off
   staged = staged.filter(s => !going.some(g => g.token === s.token));
-  for (const path of outs) removed.delete(path);
+  for (const path of outs) { removed.delete(path); folderGone.delete(path); }
   kindle = fresh; dirty = pending(); chosen.clear();
   message = dirty ? 'Sent. More is waiting.' : kindle.wifi ? 'Sent. Your Kindle takes it in by itself.' : 'Sent. You can unplug the Kindle.';
   setTimeout(findDoubles);
