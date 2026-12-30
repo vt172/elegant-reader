@@ -101,5 +101,6 @@ The name is part of `VERSION`.
 | 0.60.3 | Hugo | Books you have started open without waiting for every page to be counted |
 | 0.60.4 | Hugo | Opens at a book's first beginning; a GPL licence |
 | 0.60.5 | Hugo | The interface code split into clear parts; nothing changes on screen |
+| 0.60.6 | Hugo | An orange icon for the Mac app |
 
 Next: I.

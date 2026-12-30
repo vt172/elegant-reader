@@ -1,9 +1,9 @@
 {
- "version": "0.60.5 Hugo",
- "notes": "The interface code split into clear parts; nothing changes on screen",
+ "version": "0.60.6 Hugo",
+ "notes": "An orange icon for the Mac app",
  "files": {
-  "documents/elegant-reader.sh": "e60a342e2fe11bd516d38f6b3f253ef1ae777df6ab2c49d11afe1dc41ef9366d",
-  "extensions/elegant-reader/VERSION": "6718a7f8d9a5b5c2e28bc355df998a24d72f2c7a158d5bf80786462ddcb66601",
+  "documents/elegant-reader.sh": "c50298d1a9947932e3e2bedb4563995727c72f76a788b147baa41b3066df7440",
+  "extensions/elegant-reader/VERSION": "9a9135e6f96aa886f04aaf71e1846086de616bfd3b6fb6c7242508021066d7d4",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -12,7 +12,7 @@
   "extensions/elegant-reader/assets/hyph_en_US.dic": "546b4c007d82b3bc9b3a691a3048eaae86741a162cd4e64a41fdebe147e5e473",
   "extensions/elegant-reader/assets/stock-lines.txt": "bf148d24c9e11446196af8cd30f4c17a2a28becbbe61f3977ccc64f27624da23",
   "extensions/elegant-reader/config.xml": "43735de6542e199d61ac41b5835569075b9eff199faa9610697554ce25c80beb",
-  "extensions/elegant-reader/elegant-reader": "1074024b8937de04137ee5f0a4c9c63747c864c69b2bc7bb770259f2ef6785be",
+  "extensions/elegant-reader/elegant-reader": "4aacc54753cf8cc69cf3a42d852f0b7837950dadf2fb9328da81d284724f1cd6",
   "extensions/elegant-reader/menu.json": "bd05e06495ec76b790105d019640f71dc5350f7965b83c332a425e8724239bba",
   "extensions/elegant-reader/run.sh": "a49e2b0bb2499ccbc1ce07abbc885fe2291dab7d17ee7c1d93d5bbc5be2ee63f",
   "extensions/elegant-reader/update.sh": "a3bc23ff531012dd0a88e8902cc36fc23bbed5086d457c16a4b1b9b7507a5a1b",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "6718a7f8d9a5b5c2e28bc355df998a24d72f2c7a158d5bf80786462ddcb66601",
+  "VERSION": "9a9135e6f96aa886f04aaf71e1846086de616bfd3b6fb6c7242508021066d7d4",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "55f0eab4d39ae365401e2d87a87bfc631cffb6b7aef84740b3cdeecb0c6e321e",
   "er_meta.py": "4275d6d97b6d4315a50e2dc376776af0415aec62271bfa6b3638bb419e8688ab",
   "er_mtp.py": "dab40be76ef4f0fd669692a38716b05cd9b0b83968bca6c1602748f7075b0439",
-  "icon.icns": "99c9114a6f44c644782c26deb823de79d457bfb98e1b04fe96403e4e9df29041",
+  "icon.icns": "8730a850226927e0a480204b0425855b2410ba657cac0c174f4ea08d43839718",
   "index.html": "afb2ebee74f25a5657a32aea7ad6794bdb03a97f8401b53706abc27880178590"
  }
 }
