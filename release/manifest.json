@@ -1,9 +1,9 @@
 {
- "version": "0.60.7 Hugo",
- "notes": "The icon takes the orange of Books; a half-done cable update still looks old",
+ "version": "0.60.8 Hugo",
+ "notes": "A printer's fleuron for the Mac app's icon",
  "files": {
-  "documents/elegant-reader.sh": "21fa2118fcbfc0a94a0c95d73a1987192934e7bdace28df82a6fc38fdf7d0219",
-  "extensions/elegant-reader/VERSION": "306b4c7c0d50fe646e99507918b88d9001f735a3980160c2f00ce8f89af580ca",
+  "documents/elegant-reader.sh": "b1ddac11b86d0331920f4c4abbd21faaa6ff0e546d5c8e207747df2e5bfa8279",
+  "extensions/elegant-reader/VERSION": "4f65f07a74ea7a4d59f023e2117bb62108ea9fca60c6332b3438c86db626903e",
   "extensions/elegant-reader/assets/fonts/Bold.ttf": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29",
   "extensions/elegant-reader/assets/fonts/Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "extensions/elegant-reader/assets/fonts/Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
@@ -22,12 +22,12 @@
   "Italic.ttf": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d",
   "Medium.ttf": "45fad23db0ff6cc8f2ce5a6f9802d499e8ab737c039a7944a6f2f617d224af14",
   "Regular.ttf": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958",
-  "VERSION": "306b4c7c0d50fe646e99507918b88d9001f735a3980160c2f00ce8f89af580ca",
+  "VERSION": "4f65f07a74ea7a4d59f023e2117bb62108ea9fca60c6332b3438c86db626903e",
   "check.py": "10799461be8ac9530224f0f4dddef99d95f54bce32b0466d8d0c94268a2747b7",
   "er_app.py": "744204cc8770ee07f0c556e72f591c5bf2f4982fb04a6fbb834ce57531a2ec8f",
   "er_meta.py": "4275d6d97b6d4315a50e2dc376776af0415aec62271bfa6b3638bb419e8688ab",
   "er_mtp.py": "dab40be76ef4f0fd669692a38716b05cd9b0b83968bca6c1602748f7075b0439",
-  "icon.icns": "bab9fe8d3d3c48da2cc3325743f2fd83964882886a41aabdeab88bf783dec19f",
+  "icon.icns": "8b643a9f0c0a2e9962e29d86205f8e6df0f5ab8a06e98d78d16a7b02b339f83a",
   "index.html": "afb2ebee74f25a5657a32aea7ad6794bdb03a97f8401b53706abc27880178590"
  }
 }

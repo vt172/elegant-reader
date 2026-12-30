@@ -103,5 +103,6 @@ The name is part of `VERSION`.
 | 0.60.5 | Hugo | The interface code split into clear parts; nothing changes on screen |
 | 0.60.6 | Hugo | An orange icon for the Mac app |
 | 0.60.7 | Hugo | The icon takes the orange of Books; a half-done cable update still looks old |
+| 0.60.8 | Hugo | A printer's fleuron for the Mac app's icon |
 
 Next: I.
